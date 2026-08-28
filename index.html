@@ -125,6 +125,16 @@
   .despacho-search-bar .search-icon{color:var(--ink-soft);font-size:15px;flex-shrink:0;}
   .despacho-search-bar .clear-search{background:none;border:none;color:var(--ink-soft);cursor:pointer;font-size:16px;padding:0 2px;line-height:1;}
   .search-count{font-size:11px;color:var(--ink-soft);margin-bottom:8px;font-weight:600;}
+  /* Panel de corrección admin */
+  .corr-mov-row{display:flex;flex-direction:column;gap:0;border:1.5px solid var(--line);border-radius:8px;margin-bottom:9px;overflow:hidden;}
+  .corr-mov-header{display:flex;justify-content:space-between;align-items:flex-start;padding:10px 12px;gap:8px;background:#fff;cursor:pointer;}
+  .corr-mov-header:active{background:var(--bg);}
+  .corr-mov-body{background:var(--bg);border-top:1.5px solid var(--line);padding:12px;}
+  .corr-audit{font-size:10px;color:var(--ink-soft);font-style:italic;margin-top:4px;}
+  .corr-search-bar{display:flex;align-items:center;gap:8px;background:#fff;border:1.5px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:10px;}
+  .corr-search-bar input{flex:1;border:none;background:transparent;font-size:14px;font-family:'Inter',sans-serif;color:var(--ink);outline:none;}
+  .btn-danger{background:var(--danger-bg);color:var(--danger);border:none;}
+  .btn-danger:active{background:#f5c6c6;}
 </style>
 </head>
 <body>
@@ -146,6 +156,8 @@ let state = {
   form: {},
   despachoTab: null,   // id del despacho actualmente abierto en la vista de pestañas
   despachoSearch: {},  // { [despachoId]: queryString }
+  corrSearch: '',      // búsqueda en panel de corrección
+  corrOpenId: null,    // movimiento expandido en panel de corrección
 };
 
 const DEFAULT_PRODUCTS = [];
@@ -294,12 +306,13 @@ function renderTxtSizeBtn(extraClass){
 }
 
 async function init(){
-  const [products, positions, movements, users, despachos, txtZoom] = await Promise.all([
+  const [products, positions, movements, users, despachos, deletedMovements, txtZoom] = await Promise.all([
     loadKey('products', DEFAULT_PRODUCTS),
     loadKey('positions', DEFAULT_POSITIONS),
     loadKey('movements', []),
     loadKey('users', DEFAULT_USERS),
     loadKey('despachos', []),
+    loadKey('_deletedMovements', []),
     loadTxtZoom(),
   ]);
   state.products = products;
@@ -311,6 +324,7 @@ async function init(){
     : u
   );
   state.despachos = despachos;
+  state._deletedMovements = deletedMovements;
   state.txtZoom = txtZoom;
   await migrarDatosIniciales();
   applyTxtZoom();
@@ -1327,9 +1341,109 @@ function renderReposicion(){
 }
 
 // ---------- CONFIGURACIÓN (solo admin) ----------
+function renderCorreccionMovimientos(){
+  const q = (state.corrSearch||'').trim().toLowerCase();
+  let movs = [...state.movements].sort((a,b)=> b.timestamp.localeCompare(a.timestamp));
+  if(q){
+    movs = movs.filter(m=>
+      (m.productoCodigo||'').toLowerCase().includes(q) ||
+      productName(m.productoCodigo).toLowerCase().includes(q) ||
+      (m.lote||'').toLowerCase().includes(q) ||
+      (m.usuario||'').toLowerCase().includes(q) ||
+      (m.posicionDestino||'').toLowerCase().includes(q) ||
+      (m.posicionOrigen||'').toLowerCase().includes(q) ||
+      tipoLabel(m.type).toLowerCase().includes(q)
+    );
+  }
+  const openId = state.corrOpenId;
+  const openMov = openId ? state.movements.find(m=>m.id===openId) : null;
+  const cf = state.form.corrEdit || {};
+
+  return `
+  <div class="card">
+    <h2>✏️ Corrección de movimientos</h2>
+    <div class="form-hint" style="margin-bottom:10px;">Solo visible para admins. Cada corrección queda auditada con tu usuario y la fecha. Los cambios se sincronizan en tiempo real con Firebase.</div>
+    <div class="corr-search-bar">
+      <span style="color:var(--ink-soft)">🔍</span>
+      <input type="text" id="corr-search-input" placeholder="Buscar por producto, lote, usuario, posición…" value="${(state.corrSearch||'').replace(/"/g,'&quot;')}">
+      ${state.corrSearch ? `<button id="corr-search-clear" style="background:none;border:none;cursor:pointer;color:var(--ink-soft);font-size:16px;">✕</button>` : ''}
+    </div>
+    <div class="form-hint" style="margin-bottom:8px;">${movs.length} movimiento${movs.length!==1?'s':''} encontrado${movs.length!==1?'s':''}${q?' (filtrado)':' (más recientes primero)'}.</div>
+
+    ${movs.length === 0 ? '<div class="empty">No hay movimientos que coincidan.</div>' : movs.slice(0,40).map(m=>{
+      const isOpen = m.id === openId;
+      const auditTxt = m._auditLog && m._auditLog.length
+        ? `Última corrección: ${m._auditLog[m._auditLog.length-1].por} · ${new Date(m._auditLog[m._auditLog.length-1].en).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}`
+        : '';
+      return `
+      <div class="corr-mov-row">
+        <div class="corr-mov-header" data-action="corr-toggle" data-mov-id="${m.id}">
+          <div class="item-main">
+            <div class="name badge-type-${m.type}" style="font-size:13px;">${tipoLabel(m.type)} · ${productName(m.productoCodigo)}</div>
+            <div class="meta" style="margin-top:4px;">
+              <span class="tag tag-outline">${m.productoCodigo}</span>
+              ${m.lote ? `<span>Lote ${m.lote}</span>` : ''}
+              <span><strong>${m.cantidad}</strong> bultos</span>
+              ${m.posicionDestino ? `<span>→ ${m.posicionDestino}</span>` : ''}
+              <span>${m.usuario}</span>
+              <span style="color:var(--ink-soft);">${new Date(m.timestamp).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>
+            </div>
+            ${auditTxt ? `<div class="corr-audit">✏️ ${auditTxt}</div>` : ''}
+          </div>
+          <span style="font-size:18px;color:var(--ink-soft);flex-shrink:0;">${isOpen?'▲':'▼'}</span>
+        </div>
+        ${isOpen ? `
+        <div class="corr-mov-body">
+          <div class="row">
+            <div>
+              <label>Cantidad (bultos)</label>
+              <input type="number" id="cf-cantidad" min="0" value="${cf.cantidad !== undefined ? cf.cantidad : m.cantidad}" placeholder="${m.cantidad}">
+            </div>
+            <div>
+              <label>Lote</label>
+              <input type="text" id="cf-lote" value="${cf.lote !== undefined ? cf.lote : (m.lote||'')}" placeholder="Nro de lote">
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>Posición origen</label>
+              <input type="text" id="cf-posOrigen" value="${cf.posOrigen !== undefined ? cf.posOrigen : (m.posicionOrigen||'')}" placeholder="Posición origen">
+            </div>
+            <div>
+              <label>Posición destino</label>
+              <input type="text" id="cf-posDestino" value="${cf.posDestino !== undefined ? cf.posDestino : (m.posicionDestino||'')}" placeholder="Posición destino">
+            </div>
+          </div>
+          <div>
+            <label>Fecha y hora</label>
+            <input type="datetime-local" id="cf-timestamp" value="${m.timestamp ? m.timestamp.slice(0,16) : ''}">
+          </div>
+          <div style="margin-top:6px;">
+            <label>Motivo de corrección <span style="font-weight:400;text-transform:none;color:var(--ink-soft);font-size:11px;">(requerido para guardar)</span></label>
+            <input type="text" id="cf-motivo" value="${(cf.motivo||'').replace(/"/g,'&quot;')}" placeholder="Ej: Error de tipeo en cantidad">
+          </div>
+          <div class="row" style="margin-top:12px;">
+            <button class="btn btn-primary btn-sm" style="width:100%;margin-top:0;" data-action="corr-guardar" data-mov-id="${m.id}">💾 Guardar cambios</button>
+            <button class="btn btn-danger btn-sm" style="width:100%;margin-top:0;" data-action="corr-borrar" data-mov-id="${m.id}">🗑 Eliminar</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px;" data-action="corr-toggle" data-mov-id="${m.id}">Cancelar</button>
+          ${m._auditLog && m._auditLog.length ? `
+            <div style="margin-top:10px;border-top:1px dashed var(--line);padding-top:8px;">
+              <div style="font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px;">Historial de correcciones</div>
+              ${m._auditLog.map(a=>`<div class="corr-audit" style="margin-bottom:2px;">· ${new Date(a.en).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · <strong>${a.por}</strong>: ${a.motivo}</div>`).join('')}
+            </div>
+          ` : ''}
+        </div>` : ''}
+      </div>`;
+    }).join('')}
+    ${movs.length > 40 ? `<div class="form-hint" style="text-align:center;margin-top:6px;">Mostrando los 40 más recientes. Usá el buscador para encontrar movimientos específicos.</div>` : ''}
+  </div>`;
+}
+
 function renderConfiguracion(){
   const f = state.form.config || {};
   return `
+  ${renderCorreccionMovimientos()}
   <div class="card">
     <h2>Gestión de usuarios</h2>
     <div class="form-hint">Todos los usuarios necesitan PIN para ingresar. Dejarlo vacío desactiva la protección.</div>
@@ -2375,6 +2489,99 @@ function attachGlobalHandlers(){
   });
   const exportBtn = document.getElementById('export-excel-btn');
   if(exportBtn) exportBtn.addEventListener('click', exportExcel);
+
+  // CORRECCIÓN DE MOVIMIENTOS (admin)
+  const corrSearch = document.getElementById('corr-search-input');
+  if(corrSearch){
+    corrSearch.addEventListener('input', e=>{ state.corrSearch = e.target.value; render(); });
+    // Mantener foco y posición del cursor tras re-render
+    corrSearch.focus();
+  }
+  const corrClear = document.getElementById('corr-search-clear');
+  if(corrClear) corrClear.addEventListener('click', ()=>{ state.corrSearch=''; state.corrOpenId=null; render(); });
+
+  // Toggle abrir/cerrar fila de corrección
+  document.querySelectorAll('[data-action=corr-toggle]').forEach(el=>{
+    el.addEventListener('click', ()=>{
+      const id = el.getAttribute('data-mov-id');
+      if(state.corrOpenId === id){
+        state.corrOpenId = null;
+        state.form.corrEdit = {};
+      } else {
+        state.corrOpenId = id;
+        state.form.corrEdit = {};
+      }
+      render();
+    });
+  });
+
+  // Persistir campos del formulario de corrección en state para no perder lo escrito en re-renders
+  const cfCantidad = document.getElementById('cf-cantidad');
+  if(cfCantidad) cfCantidad.addEventListener('input', e=>{ state.form.corrEdit = {...(state.form.corrEdit||{}), cantidad: e.target.value}; });
+  const cfLote = document.getElementById('cf-lote');
+  if(cfLote) cfLote.addEventListener('input', e=>{ state.form.corrEdit = {...(state.form.corrEdit||{}), lote: e.target.value}; });
+  const cfPosOrigen = document.getElementById('cf-posOrigen');
+  if(cfPosOrigen) cfPosOrigen.addEventListener('input', e=>{ state.form.corrEdit = {...(state.form.corrEdit||{}), posOrigen: e.target.value}; });
+  const cfPosDestino = document.getElementById('cf-posDestino');
+  if(cfPosDestino) cfPosDestino.addEventListener('input', e=>{ state.form.corrEdit = {...(state.form.corrEdit||{}), posDestino: e.target.value}; });
+  const cfMotivo = document.getElementById('cf-motivo');
+  if(cfMotivo) cfMotivo.addEventListener('input', e=>{ state.form.corrEdit = {...(state.form.corrEdit||{}), motivo: e.target.value}; });
+
+  // Guardar corrección
+  document.querySelectorAll('[data-action=corr-guardar]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const id = btn.getAttribute('data-mov-id');
+      const mov = state.movements.find(m=>m.id===id);
+      if(!mov){ showToast('Movimiento no encontrado.'); return; }
+      const motivo = (document.getElementById('cf-motivo')?.value||'').trim();
+      if(!motivo){ showToast('Ingresá un motivo de corrección.'); return; }
+      const cantidadRaw = document.getElementById('cf-cantidad')?.value;
+      const cantidad = Number(cantidadRaw);
+      if(cantidadRaw !== '' && (isNaN(cantidad) || cantidad < 0)){ showToast('Cantidad inválida.'); return; }
+      // Aplicar cambios
+      const antes = { cantidad: mov.cantidad, lote: mov.lote, posicionOrigen: mov.posicionOrigen, posicionDestino: mov.posicionDestino, timestamp: mov.timestamp };
+      if(cantidadRaw !== '') mov.cantidad = cantidad;
+      const loteVal = document.getElementById('cf-lote')?.value;
+      if(loteVal !== undefined) mov.lote = loteVal.trim() || mov.lote;
+      const posOrigenVal = document.getElementById('cf-posOrigen')?.value;
+      if(posOrigenVal !== undefined) mov.posicionOrigen = posOrigenVal.trim() || mov.posicionOrigen;
+      const posDestinoVal = document.getElementById('cf-posDestino')?.value;
+      if(posDestinoVal !== undefined) mov.posicionDestino = posDestinoVal.trim() || mov.posicionDestino;
+      const tsVal = document.getElementById('cf-timestamp')?.value;
+      if(tsVal) mov.timestamp = new Date(tsVal).toISOString();
+      // Auditoría
+      if(!mov._auditLog) mov._auditLog = [];
+      mov._auditLog.push({ en: new Date().toISOString(), por: userName(), motivo, antes });
+      await saveKey('movements', state.movements);
+      state.corrOpenId = null;
+      state.form.corrEdit = {};
+      showToast('✅ Corrección guardada y auditada.');
+      render();
+    });
+  });
+
+  // Borrar movimiento
+  document.querySelectorAll('[data-action=corr-borrar]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const id = btn.getAttribute('data-mov-id');
+      const mov = state.movements.find(m=>m.id===id);
+      if(!mov){ showToast('Movimiento no encontrado.'); return; }
+      const motivo = (document.getElementById('cf-motivo')?.value||'').trim();
+      if(!motivo){ showToast('Ingresá un motivo antes de eliminar.'); return; }
+      const confirm = window.confirm(`¿Eliminar este movimiento?\n${tipoLabel(mov.type)} · ${productName(mov.productoCodigo)} · ${mov.cantidad} bultos · ${mov.usuario}\n\nMotivo: ${motivo}\n\nEsta acción no se puede deshacer.`);
+      if(!confirm) return;
+      // Registrar en eliminados para auditoría
+      if(!state._deletedMovements) state._deletedMovements = [];
+      state._deletedMovements.push({ ...mov, _deletedBy: userName(), _deletedAt: new Date().toISOString(), _deleteMotivo: motivo });
+      state.movements = state.movements.filter(m=>m.id!==id);
+      await saveKey('movements', state.movements);
+      await saveKey('_deletedMovements', state._deletedMovements);
+      state.corrOpenId = null;
+      state.form.corrEdit = {};
+      showToast('🗑 Movimiento eliminado y registrado en auditoría.');
+      render();
+    });
+  });
 }
 
 init();
