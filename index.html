@@ -32,7 +32,7 @@
   *{box-sizing:border-box;}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased;}
   h1,h2,h3{font-family:'Oswald',sans-serif;text-transform:uppercase;letter-spacing:.02em;margin:0;}
-  #app{max-width:520px;margin:0 auto;min-height:100vh;background:var(--bg);display:flex;flex-direction:column;padding-bottom:78px;zoom:var(--txt-zoom,1);}
+  #app{max-width:520px;margin:0 auto;min-height:100vh;background:var(--bg);display:flex;flex-direction:column;padding-bottom:calc(96px + env(safe-area-inset-bottom,0px));zoom:var(--txt-zoom,1);}
   .text-size-ctrl{display:flex;align-items:center;gap:4px;}
   .text-size-ctrl button{background:none;border:1px solid #4a5872;color:#cfd6df;border-radius:6px;width:26px;height:26px;font-size:12px;font-weight:700;cursor:pointer;font-family:'Inter',sans-serif;line-height:1;}
   .text-size-ctrl button:active{background:#4a5872;}
@@ -75,10 +75,11 @@
   .stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px;}
   .stat .num{font-family:'Oswald',sans-serif;font-size:26px;color:var(--navy);}
   .stat .lbl{font-size:11px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.03em;margin-top:2px;}
-  .bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--navy);display:flex;z-index:30;max-width:520px;margin:0 auto;border-top:3px solid var(--yellow);}
-  .bottom-nav button{flex:1;background:none;border:none;color:#9aa6b5;padding:9px 2px 8px;font-size:10px;font-family:'Inter',sans-serif;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;text-transform:uppercase;letter-spacing:.02em;}
+  .bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--navy);display:flex;z-index:30;max-width:520px;margin:0 auto;border-top:3px solid var(--yellow);overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:env(safe-area-inset-bottom,0px);}
+  .bottom-nav::-webkit-scrollbar{display:none;}
+  .bottom-nav button{flex:1 1 84px;min-width:84px;background:none;border:none;color:#9aa6b5;padding:13px 6px 11px;font-size:11.5px;font-family:'Inter',sans-serif;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;text-transform:uppercase;letter-spacing:.02em;}
   .bottom-nav button.active{color:var(--yellow);}
-  .bottom-nav .ic{font-size:18px;line-height:1;}
+  .bottom-nav .ic{font-size:24px;line-height:1;}
   .login-wrap{display:flex;flex-direction:column;justify-content:center;min-height:100vh;padding:28px;}
   .login-wrap h1{font-size:26px;color:var(--navy);margin-bottom:2px;}
   .login-wrap .sub{color:var(--ink-soft);font-size:13px;margin-bottom:26px;}
@@ -204,6 +205,64 @@ async function saveKey(key, value){
   }
 }
 
+// ---------- SINCRONIZACIÓN EN TIEMPO REAL ----------
+// Escucha cambios en Firestore hechos por otros usuarios (u otras pestañas) y actualiza
+// el estado local automáticamente, sin necesidad de recargar la página.
+const REALTIME_KEYS = ['products', 'positions', 'movements', 'users', 'despachos'];
+let pendingRemoteRender = false;
+
+function isTypingInField(){
+  const el = document.activeElement;
+  return !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'));
+}
+
+// Si el usuario está escribiendo, posterga el re-render hasta que suelte el campo
+// (los valores que ya tipeó viven en state.form, así que no se pierden).
+function safeRerender(){
+  if(isTypingInField()){
+    pendingRemoteRender = true;
+  } else {
+    render();
+  }
+}
+
+function subscribeRealtime(){
+  REALTIME_KEYS.forEach(key => {
+    db.collection(DATA_COLLECTION).doc(key).onSnapshot(snap => {
+      if(!snap.exists) return;
+      const data = snap.data();
+      if(!data || typeof data.value !== 'string') return;
+      let parsed;
+      try{ parsed = JSON.parse(data.value); }catch(e){ return; }
+
+      // Evita re-renders innecesarios si el dato no cambió realmente
+      const actual = state[key];
+      if(JSON.stringify(actual) === JSON.stringify(parsed)) return;
+
+      if(key === 'users'){
+        state.users = parsed.map(u => typeof u === 'string'
+          ? { nombre: u, rol: 'operativo', pin: '' }
+          : u
+        );
+      } else {
+        state[key] = parsed;
+      }
+      safeRerender();
+    }, err => {
+      console.error('Error de sincronización en tiempo real ("'+key+'"):', err);
+    });
+  });
+
+  // Cuando el usuario sale de un campo de texto, aplicamos cualquier actualización
+  // remota que haya quedado pendiente mientras escribía.
+  document.addEventListener('focusout', () => {
+    if(pendingRemoteRender){
+      pendingRemoteRender = false;
+      setTimeout(render, 0);
+    }
+  });
+}
+
 // Preferencia de tamaño de letra: es del dispositivo, no se comparte entre usuarios
 // (se guarda en localStorage del navegador, no en Firestore)
 async function loadTxtZoom(){
@@ -256,6 +315,7 @@ async function init(){
   await migrarDatosIniciales();
   applyTxtZoom();
   render();
+  subscribeRealtime();
 }
 
 // Se ejecuta una sola vez (queda marcado en storage): saca los productos/posiciones de muestra
