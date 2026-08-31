@@ -697,21 +697,17 @@ function renderLanding(){
   return `
   <div class="login-wrap" style="position:relative;">
     ${renderTxtSizeBtn('login-text-size')}
-    <div class="tag" style="width:fit-content;margin-bottom:14px;">DEPÓSITO · REGISTRO</div>
+    <div class="tag" style="width:fit-content;margin-bottom:14px;background:var(--warn);color:#fff;">⚠️ MODO PRUEBA — Solo Recepción</div>
     <h1>Registro de Depósito</h1>
-    <div class="sub">Seleccioná tu tipo de acceso.</div>
+    <div class="sub">Versión de prueba operativa. Solo disponible el acceso operativo (Recepción) y el admin.</div>
     <div class="user-list">
-      <button class="user-btn" data-mode="consulta" style="flex-direction:column;align-items:flex-start;gap:4px;">
-        <span>🔍 Consulta libre</span>
-        <span style="font-weight:400;font-size:12px;color:var(--ink-soft);">Ver mercadería almacenada en racks. Sin identificación.</span>
-      </button>
       <button class="user-btn" data-mode="operativo" style="flex-direction:column;align-items:flex-start;gap:4px;">
         <span>📦 Acceso operativo</span>
-        <span style="font-weight:400;font-size:12px;color:var(--ink-soft);">Registrar recepciones, destinos y reposiciones. Requiere PIN.</span>
+        <span style="font-weight:400;font-size:12px;color:var(--ink-soft);">Registrar recepciones. Requiere PIN.</span>
       </button>
       <button class="user-btn" data-mode="admin" style="flex-direction:column;align-items:flex-start;gap:4px;">
         <span>🔑 Administración</span>
-        <span style="font-weight:400;font-size:12px;color:var(--ink-soft);">Control total: historial, usuarios, configuración. Requiere PIN de admin.</span>
+        <span style="font-weight:400;font-size:12px;color:var(--ink-soft);">Historial, correcciones, configuración. Requiere PIN de admin.</span>
       </button>
     </div>
   </div>`;
@@ -873,7 +869,7 @@ function renderTopbar(){
     : '';
   return `
   <div class="topbar">
-    <div class="brand"><h1>Registro</h1><small>DEPÓSITO · FLUJO DE MERCADERÍA</small></div>
+    <div class="brand"><h1>Registro</h1><small>⚠️ MODO PRUEBA · SOLO RECEPCIÓN</small></div>
     <div class="user-chip">${renderTxtSizeBtn()} ${rolBadge} ${userName()}<button id="logout-btn">Salir</button></div>
   </div>`;
 }
@@ -883,9 +879,6 @@ function renderBottomNav(){
     {id:'inicio', label:'Inicio', ic:'⌂'},
     ...(isOperativo() ? [
       {id:'recepcion', label:'Recepción', ic:'▣'},
-      {id:'almacenamiento', label:'Destino', ic:'▤'},
-      {id:'racks', label:'Racks', ic:'▦'},
-      {id:'reposicion', label:'Reposición', ic:'➜'},
     ] : [
       {id:'recepcion', label:'Recepción', ic:'▣'},
       {id:'almacenamiento', label:'Destino', ic:'▤'},
@@ -929,28 +922,35 @@ function renderRacksTab(){
 // ---------- INICIO ----------
 function renderInicio(){
   const pendientes = getPendingReceptions().length;
+  const recepcionesHoy = [...state.movements]
+    .filter(m => m.type === 'recepcion' && m.timestamp.slice(0,10) === todayISO())
+    .sort((a,b)=> b.timestamp.localeCompare(a.timestamp));
+
+  if(isOperativo()) return `
+  <div class="card">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+      <div class="stat" style="flex:1;margin:0;"><div class="num">${recepcionesHoy.length}</div><div class="lbl">Recepciones hoy</div></div>
+      <div class="stat" style="flex:1;margin:0;"><div class="num">${recepcionesHoy.reduce((s,m)=>s+Number(m.cantidad),0)}</div><div class="lbl">Bultos registrados hoy</div></div>
+    </div>
+    <h2>Recepciones del día — ${new Date().toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})}</h2>
+    ${recepcionesHoy.length ? recepcionesHoy.map(renderMovRow).join('') : '<div class="empty">Todavía no se registraron recepciones hoy. Usá la pestaña Recepción para cargar.</div>'}
+  </div>`;
+
   const lots = getRackLots();
   const porVencer = lots.filter(l => l.vencimiento && daysUntil(l.vencimiento) <= 7).length;
   const movsHoy = state.movements.filter(m => m.timestamp.slice(0,10) === todayISO()).length;
-  const movsUsuarioHoy = state.movements.filter(m => m.timestamp.slice(0,10) === todayISO() && m.usuario === userName()).length;
   const recientes = [...state.movements]
     .sort((a,b)=> b.timestamp.localeCompare(a.timestamp))
-    .filter(m => isAdmin() ? true : m.usuario === userName())
     .slice(0,6);
   return `
   <div class="stat-grid" style="margin-bottom:14px;">
     <div class="stat"><div class="num">${pendientes}</div><div class="lbl">Pendientes de destino</div></div>
     <div class="stat"><div class="num">${porVencer}</div><div class="lbl">Lotes por vencer (≤7d)</div></div>
-    ${isAdmin() ? `
-      <div class="stat"><div class="num">${lots.length}</div><div class="lbl">Lotes en racks</div></div>
-      <div class="stat"><div class="num">${movsHoy}</div><div class="lbl">Movimientos hoy (total)</div></div>
-    ` : `
-      <div class="stat"><div class="num">${movsUsuarioHoy}</div><div class="lbl">Tus movimientos hoy</div></div>
-      <div class="stat"><div class="num">${lots.length}</div><div class="lbl">Lotes en racks</div></div>
-    `}
+    <div class="stat"><div class="num">${lots.length}</div><div class="lbl">Lotes en racks</div></div>
+    <div class="stat"><div class="num">${movsHoy}</div><div class="lbl">Movimientos hoy (total)</div></div>
   </div>
   <div class="card">
-    <h2>${isAdmin() ? 'Actividad reciente (todos)' : 'Tu actividad reciente'}</h2>
+    <h2>Actividad reciente (todos)</h2>
     ${recientes.length ? recientes.map(renderMovRow).join('') : '<div class="empty">Todavía no hay movimientos registrados.</div>'}
   </div>`;
 }
