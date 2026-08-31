@@ -548,7 +548,7 @@ function parseDespachoCSV(text){
   const lines = text.split(/\r\n|\n|\r/);
   let nroCarga = '', fecha = '', currentOrdenCompra = '', currentRemito = '', totalGeneralDeclarado = null;
   let chofer = '', telChofer = '', pallets = '';
-  let enDatosEnvio = false;
+  let choferEncontrado = false;
   const rawLineas = [];
   for(const raw of lines){
     const line = raw.trim();
@@ -556,10 +556,14 @@ function parseDespachoCSV(text){
     const parts = splitCSVLine(line).map(p=>p.trim());
     const p0 = parts[0] || '';
     if(/^Nro\.? de Carga/i.test(p0)){ nroCarga = parts[1]||''; fecha = parts[4]||''; continue; }
-    if(/^Datos de Env[ií]o/i.test(p0)){ enDatosEnvio = true; continue; }
-    if(enDatosEnvio && /^Chofer/i.test(p0)){ chofer = parts[1]||''; continue; }
-    if(enDatosEnvio && /^Tel[eé]fono/i.test(p0)){ telChofer = (parts[1]||'').replace(/[\s()]/g,''); continue; }
-    if(/^Cantidad de Pallets/i.test(p0)){ pallets = parts[1]||''; enDatosEnvio = false; continue; }
+    // Chofer — aparece una sola vez con valor
+    if(/^Chofer\s*:/i.test(p0) && parts[1]){ chofer = parts[1]; choferEncontrado = true; continue; }
+    // Teléfono con valor, DESPUÉS de haber encontrado el chofer
+    if(choferEncontrado && !telChofer && /^Tel/i.test(p0) && parts[1]){
+      telChofer = parts[1].replace(/[\s()]/g,'');
+      continue;
+    }
+    if(/^Cantidad de Pallets/i.test(p0)){ pallets = parts[1]||''; continue; }
     if(/^Orden de Compra$/i.test(p0)){ currentOrdenCompra = parts[1]||''; continue; }
     if(/^Nro\.? de Factura/i.test(p0)){ currentRemito = parts[3]||''; continue; }
     if((parts[1]||'') === 'Total General'){ const tg=(parts[4]||'').trim(); totalGeneralDeclarado = /^\d+$/.test(tg) ? parseInt(tg,10) : null; continue; }
@@ -573,8 +577,6 @@ function parseDespachoCSV(text){
       });
     }
   }
-  // una línea por cada renglón del informe, sin agrupar (aunque se repita el mismo producto)
-  // Ordenar de mayor a menor por código proveedor para facilitar control visual
   rawLineas.sort((a, b) => {
     const na = parseInt(a.codigoProveedor, 10);
     const nb = parseInt(b.codigoProveedor, 10);
