@@ -1036,7 +1036,7 @@ function renderDespachosTabs(despachosAbiertos){
 
   const tabsHtml = despachosAbiertos.map(d=>{
     const pendientes = d.lineas.filter(l=>!l.confirmada).length;
-    const label = d.nroCarga ? `Carga ${d.nroCarga}` : (d.archivoNombre ? d.archivoNombre.replace(/\.csv$/i,'').slice(0,14) : `Informe`);
+    const label = d.nroCarga ? `Carga ${d.nroCarga}` : `Camión`;
     return `<button class="despacho-tab-btn ${d.id===activeId?'active':''}" data-action="select-despacho-tab" data-despacho-id="${d.id}">
       🚚 ${label}${pendientes > 0 ? `<span class="tab-badge">${pendientes}</span>` : '<span class="tab-badge" style="background:var(--ok);color:#fff;">✓</span>'}
     </button>`;
@@ -1071,9 +1071,41 @@ function renderDespachoPanel(d){
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px;">
       <div>
         <h2 style="margin-bottom:2px;">🚚 Camión${d.nroCarga?` · Carga ${d.nroCarga}`:''}</h2>
-        <div class="form-hint" style="margin-top:0;">${d.fecha?`Fecha informe: ${d.fecha} · `:''}${d.archivoNombre||''}</div>
+        ${d.fecha ? `<div class="form-hint" style="margin-top:0;">Fecha informe: ${d.fecha}</div>` : ''}
       </div>
-      <span class="pill ${controladas===total?'pill-ok':'pill-neutral'}" style="flex-shrink:0;">${controladas}/${total} controladas</span>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;">
+        <span class="pill ${controladas===total?'pill-ok':'pill-neutral'}">${controladas}/${total} controladas</span>
+        ${isAdmin() ? `<button class="btn btn-danger btn-sm" data-action="eliminar-despacho" data-despacho-id="${d.id}" style="font-size:11px;padding:5px 10px;">🗑 Eliminar informe</button>` : ''}
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+      <div style="background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:10px;">
+        <div style="font-size:10px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px;">🎁 Pallets</div>
+        <input type="number" min="0" class="despacho-meta-input" data-despacho-id="${d.id}" data-field="pallets"
+          value="${d.pallets||''}" placeholder="—"
+          style="border:none;background:transparent;font-size:18px;font-family:'Oswald',sans-serif;font-weight:600;color:var(--navy);width:100%;padding:0;outline:none;"
+          ${!isAdmin()?'readonly':''}
+        >
+      </div>
+      <div style="background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:10px;">
+        <div style="font-size:10px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px;">👤 Chofer</div>
+        <input type="text" class="despacho-meta-input" data-despacho-id="${d.id}" data-field="chofer"
+          value="${(d.chofer||'').replace(/"/g,'&quot;')}" placeholder="Nombre…"
+          style="border:none;background:transparent;font-size:13px;font-family:'Inter',sans-serif;font-weight:600;color:var(--navy);width:100%;padding:0;outline:none;"
+          ${!isAdmin()?'readonly':''}
+        >
+      </div>
+      <div style="background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:10px;grid-column:1/-1;">
+        <div style="font-size:10px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px;">📞 Teléfono chofer</div>
+        <a href="tel:${d.telChofer||''}" style="text-decoration:none;">
+          <input type="tel" class="despacho-meta-input" data-despacho-id="${d.id}" data-field="telChofer"
+            value="${(d.telChofer||'').replace(/"/g,'&quot;')}" placeholder="Sin número…"
+            style="border:none;background:transparent;font-size:13px;font-family:'Inter',sans-serif;font-weight:600;color:${d.telChofer?'var(--accent)':'var(--navy)'};width:100%;padding:0;outline:none;cursor:${d.telChofer?'pointer':'text'};"
+            ${!isAdmin()?'readonly':''}
+          >
+        </a>
+      </div>
     </div>
 
     <div class="despacho-search-bar">
@@ -1758,6 +1790,40 @@ function attachGlobalHandlers(){
       state.form.despachoLineaLote = undefined;
       state.form.despachoLineaFecha = undefined;
       state.form.despachoLineaNota = undefined;
+      render();
+    });
+  });
+
+  // DESPACHO: edición de campos extra (pallets, chofer, teléfono) — solo admin
+  document.querySelectorAll('.despacho-meta-input').forEach(inp=>{
+    inp.addEventListener('change', async ()=>{
+      const id = inp.getAttribute('data-despacho-id');
+      const field = inp.getAttribute('data-field');
+      const d = state.despachos.find(x=>x.id===id);
+      if(!d || !isAdmin()) return;
+      d[field] = inp.value.trim();
+      await saveKey('despachos', state.despachos);
+      // Solo re-render el color del tel si cambió ese campo
+      if(field === 'telChofer') inp.style.color = inp.value.trim() ? 'var(--accent)' : 'var(--navy)';
+    });
+  });
+
+  // DESPACHO: eliminar informe (solo admin)
+  document.querySelectorAll('[data-action=eliminar-despacho]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const id = btn.getAttribute('data-despacho-id');
+      const d = state.despachos.find(x=>x.id===id);
+      if(!d) return;
+      const label = d.nroCarga ? `Carga ${d.nroCarga}` : (d.archivoNombre || 'este informe');
+      const controladas = d.lineas.filter(l=>l.confirmada).length;
+      const msg = controladas > 0
+        ? `¿Eliminar "${label}"?\n\nTiene ${controladas} línea${controladas!==1?'s':''} ya confirmada${controladas!==1?'s':''}. Los movimientos de recepción generados NO se borran automáticamente (podés hacerlo desde Config. → Corrección de movimientos).\n\nEsta acción no se puede deshacer.`
+        : `¿Eliminar "${label}"?\n\nNo tiene líneas confirmadas. Esta acción no se puede deshacer.`;
+      if(!window.confirm(msg)) return;
+      state.despachos = state.despachos.filter(x=>x.id!==id);
+      if(state.despachoTab === id) state.despachoTab = null;
+      await saveKey('despachos', state.despachos);
+      showToast(`🗑 Informe "${label}" eliminado.`);
       render();
     });
   });
