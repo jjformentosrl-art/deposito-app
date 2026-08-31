@@ -547,6 +547,8 @@ function splitCSVLine(line){
 function parseDespachoCSV(text){
   const lines = text.split(/\r\n|\n|\r/);
   let nroCarga = '', fecha = '', currentOrdenCompra = '', currentRemito = '', totalGeneralDeclarado = null;
+  let chofer = '', telChofer = '', pallets = '';
+  let enDatosEnvio = false;
   const rawLineas = [];
   for(const raw of lines){
     const line = raw.trim();
@@ -554,6 +556,10 @@ function parseDespachoCSV(text){
     const parts = splitCSVLine(line).map(p=>p.trim());
     const p0 = parts[0] || '';
     if(/^Nro\.? de Carga/i.test(p0)){ nroCarga = parts[1]||''; fecha = parts[4]||''; continue; }
+    if(/^Datos de Env[ií]o/i.test(p0)){ enDatosEnvio = true; continue; }
+    if(enDatosEnvio && /^Chofer/i.test(p0)){ chofer = parts[1]||''; continue; }
+    if(enDatosEnvio && /^Tel[eé]fono/i.test(p0)){ telChofer = (parts[1]||'').replace(/[\s()]/g,''); continue; }
+    if(/^Cantidad de Pallets/i.test(p0)){ pallets = parts[1]||''; enDatosEnvio = false; continue; }
     if(/^Orden de Compra$/i.test(p0)){ currentOrdenCompra = parts[1]||''; continue; }
     if(/^Nro\.? de Factura/i.test(p0)){ currentRemito = parts[3]||''; continue; }
     if((parts[1]||'') === 'Total General'){ const tg=(parts[4]||'').trim(); totalGeneralDeclarado = /^\d+$/.test(tg) ? parseInt(tg,10) : null; continue; }
@@ -576,7 +582,7 @@ function parseDespachoCSV(text){
     return String(b.codigoProveedor).localeCompare(String(a.codigoProveedor));
   });
   return {
-    nroCarga, fecha, totalGeneralDeclarado,
+    nroCarga, fecha, totalGeneralDeclarado, chofer, telChofer, pallets,
     lineas: rawLineas.map(l => ({...l, id: uid(), confirmada:false, recepcionMovId:null})),
   };
 }
@@ -1760,7 +1766,9 @@ function attachGlobalHandlers(){
         const despacho = {
           id: uid(), nroCarga: parsed.nroCarga, fecha: parsed.fecha,
           archivoNombre: file.name, importadoEn: new Date().toISOString(),
-          totalGeneralDeclarado: parsed.totalGeneralDeclarado, lineas: parsed.lineas,
+          totalGeneralDeclarado: parsed.totalGeneralDeclarado,
+          chofer: parsed.chofer, telChofer: parsed.telChofer, pallets: parsed.pallets,
+          lineas: parsed.lineas,
         };
         state.despachos.push(despacho);
         await saveKey('despachos', state.despachos);
