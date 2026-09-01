@@ -1059,6 +1059,32 @@ function renderDespachosTabs(despachosAbiertos){
   </div>`;
 }
 
+function filtrarLineasDespacho(pendientes, query){
+  return query
+    ? pendientes.filter(l =>
+        l.codigoProveedor.toLowerCase().includes(query) ||
+        l.descripcion.toLowerCase().includes(query) ||
+        (l.ean||'').toLowerCase().includes(query)
+      )
+    : pendientes;
+}
+
+// Contenido de la lista de líneas (contador + filas). Se separa en su propia función
+// para poder actualizarlo SIN volver a dibujar todo el panel: así el <input> de
+// búsqueda nunca se destruye mientras el usuario escribe, y en iPhone no se pierde
+// el modo de teclado numérico cada vez que toca una tecla.
+function renderDespachoLineasWrapContent(d, pendientes, lineasMostradas, query){
+  return `
+    ${query ? `<div class="search-count">${lineasMostradas.length} resultado${lineasMostradas.length!==1?'s':''} de ${pendientes.length} pendientes · Ordenados de mayor a menor código</div>` : `<div class="search-count">${pendientes.length} pendiente${pendientes.length!==1?'s':''} · Ordenadas de mayor a menor código</div>`}
+
+    ${lineasMostradas.length
+      ? lineasMostradas.map(l => renderDespachoLineaRow({...l, despachoId:d.id})).join('')
+      : query
+        ? `<div class="empty">No se encontró ningún código que coincida con "<strong>${query}</strong>".</div>`
+        : `<div class="empty">✅ Todas las líneas de este informe ya fueron controladas.</div>`
+    }`;
+}
+
 function renderDespachoPanel(d){
   const pendientes = d.lineas.filter(l=>!l.confirmada);
   const total = d.lineas.length;
@@ -1066,13 +1092,7 @@ function renderDespachoPanel(d){
   const query = (state.despachoSearch[d.id]||'').trim().toLowerCase();
 
   // Filtrar líneas según búsqueda (solo pendientes, que son las que se muestran)
-  const lineasMostradas = query
-    ? pendientes.filter(l =>
-        l.codigoProveedor.toLowerCase().includes(query) ||
-        l.descripcion.toLowerCase().includes(query) ||
-        (l.ean||'').toLowerCase().includes(query)
-      )
-    : pendientes;
+  const lineasMostradas = filtrarLineasDespacho(pendientes, query);
 
   return `
   <div class="despacho-tab-panel">
@@ -1119,17 +1139,12 @@ function renderDespachoPanel(d){
     <div class="despacho-search-bar">
       <span class="search-icon">🔍</span>
       <input type="text" id="despacho-search-input" placeholder="Buscar código, descripción…" value="${(state.despachoSearch[d.id]||'').replace(/"/g,'&quot;')}" autocomplete="off" inputmode="search">
-      ${query ? `<button class="clear-search" data-action="clear-despacho-search" data-despacho-id="${d.id}" title="Limpiar búsqueda">✕</button>` : ''}
+      <button class="clear-search" data-action="clear-despacho-search" data-despacho-id="${d.id}" title="Limpiar búsqueda" style="${query?'':'display:none;'}">✕</button>
     </div>
 
-    ${query ? `<div class="search-count">${lineasMostradas.length} resultado${lineasMostradas.length!==1?'s':''} de ${pendientes.length} pendientes · Ordenados de mayor a menor código</div>` : `<div class="search-count">${pendientes.length} pendiente${pendientes.length!==1?'s':''} · Ordenadas de mayor a menor código</div>`}
-
-    ${lineasMostradas.length
-      ? lineasMostradas.map(l => renderDespachoLineaRow({...l, despachoId:d.id})).join('')
-      : query
-        ? `<div class="empty">No se encontró ningún código que coincida con "<strong>${query}</strong>".</div>`
-        : `<div class="empty">✅ Todas las líneas de este informe ya fueron controladas.</div>`
-    }
+    <div id="despacho-lineas-wrap" data-despacho-id="${d.id}">
+      ${renderDespachoLineasWrapContent(d, pendientes, lineasMostradas, query)}
+    </div>
 
     ${state.form.confirmCerrarDespacho === d.id ? `
       <div class="form-hint" style="color:var(--danger);margin-top:10px;">Quedan ${pendientes.length} líneas sin controlar. Van a quedar registradas como diferencia ("no controlado"). ¿Confirmás?</div>
@@ -1903,28 +1918,41 @@ function attachGlobalHandlers(){
   });
 
   // DESPACHO: buscador en tiempo real
+  // OJO: mientras el usuario está escribiendo NO se debe llamar a render() completo,
+  // porque eso reemplaza el <input> por uno nuevo y en iPhone eso hace que el teclado
+  // vuelva al modo de letras (se pierde el modo numérico) en cada tecla. Por eso acá
+  // sólo se actualiza el contenido de #despacho-lineas-wrap, dejando el <input> intacto.
   const despSearchInput = document.getElementById('despacho-search-input');
   if(despSearchInput){
     despSearchInput.addEventListener('input', e=>{
       const despachoId = state.despachoTab;
-      if(despachoId){
-        state.despachoSearch[despachoId] = e.target.value;
-        // Re-render solo el panel para no perder foco
-        const panel = document.querySelector('.despacho-tab-panel');
-        if(panel){
-          const d = state.despachos.find(x=>x.id===despachoId);
-          if(d){ panel.outerHTML; panel.insertAdjacentHTML('afterend', ''); }
-        }
+      if(!despachoId) return;
+      state.despachoSearch[despachoId] = e.target.value;
+      const d = state.despachos.find(x=>x.id===despachoId);
+      if(!d) return;
+
+      // Si hay una línea abierta para edición, se mantiene el comportamiento anterior
+      // (render completo) para no complicar ese formulario; si no hay ninguna línea
+      // abierta, se actualiza sólo la lista de resultados.
+      if(state.form.despachoOpenLinea){
         render();
+        setTimeout(()=>{
+          const inp = document.getElementById('despacho-search-input');
+          if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        }, 30);
+        return;
       }
+
+      const query = (state.despachoSearch[despachoId]||'').trim().toLowerCase();
+      const pendientes = d.lineas.filter(l=>!l.confirmada);
+      const lineasMostradas = filtrarLineasDespacho(pendientes, query);
+
+      const wrap = document.getElementById('despacho-lineas-wrap');
+      if(wrap) wrap.innerHTML = renderDespachoLineasWrapContent(d, pendientes, lineasMostradas, query);
+
+      const clearBtn = document.querySelector('[data-action=clear-despacho-search]');
+      if(clearBtn) clearBtn.style.display = query ? '' : 'none';
     });
-    // Mantener foco si el usuario estaba escribiendo
-    if((state.despachoSearch[state.despachoTab]||'').length > 0){
-      setTimeout(()=>{
-        const inp = document.getElementById('despacho-search-input');
-        if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
-      }, 30);
-    }
   }
 
   // DESPACHO: limpiar búsqueda
@@ -1936,9 +1964,14 @@ function attachGlobalHandlers(){
     });
   });
 
-  // DESPACHO: abrir/cerrar/guardar línea
-  document.querySelectorAll('[data-action=abrir-linea]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{
+  // DESPACHO: abrir línea — delegado en el wrapper (id fijo) en vez de en cada botón,
+  // porque el wrapper se puede volver a dibujar solo (ver buscador en tiempo real más
+  // arriba) sin pasar por acá, y así el click sigue funcionando igual.
+  const despachoLineasWrap = document.getElementById('despacho-lineas-wrap');
+  if(despachoLineasWrap){
+    despachoLineasWrap.addEventListener('click', e=>{
+      const btn = e.target.closest('[data-action=abrir-linea]');
+      if(!btn) return;
       state.form.despachoOpenLinea = btn.getAttribute('data-linea-id');
       state.form.despachoLineaProducto = undefined;
       state.form.despachoLineaNuevoCodigo = undefined;
@@ -1949,7 +1982,7 @@ function attachGlobalHandlers(){
       state.form.despachoLineaNota = undefined;
       render();
     });
-  });
+  }
   document.querySelectorAll('[data-action=cerrar-linea]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       state.form.despachoOpenLinea = null;
