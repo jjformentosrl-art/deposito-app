@@ -1650,6 +1650,70 @@ function renderConfiguracion(){
     <label>PIN de acceso</label>
     <input type="password" id="nuevo-pin" placeholder="PIN numérico" inputmode="numeric" maxlength="8">
     <button class="btn btn-primary" id="agregar-usuario-btn">Agregar usuario</button>
+  </div>
+
+  ${renderLimpiezaDatos()}`;
+}
+
+// ---------- LIMPIEZA DE DATOS ----------
+function renderLimpiezaDatos(){
+  const movs = state.movements.length;
+  const despachos = state.despachos.length;
+  const prods = state.products.length;
+  const pos = state.positions.length;
+  const despachosNombre = despachos === 1 ? '1 informe' : `${despachos} informes`;
+  const movsNombre = movs === 1 ? '1 movimiento' : `${movs} movimientos`;
+  const prodsNombre = prods === 1 ? '1 producto' : `${prods} productos`;
+  const posNombre = pos === 1 ? '1 posición' : `${pos} posiciones`;
+
+  return `
+  <div class="card" style="border-color:var(--danger);border-width:2px;">
+    <h2 style="color:var(--danger);">🗑 Limpieza de datos (Modo Prueba)</h2>
+    <div class="form-hint" style="margin-bottom:14px;">Usá estas opciones para limpiar los datos cargados durante las pruebas antes de arrancar la operación real. <strong>Todas las acciones son irreversibles.</strong> Se recomienda exportar el historial a Excel antes de borrar.</div>
+
+    <div style="display:flex;flex-direction:column;gap:10px;">
+
+      <div style="border:1.5px solid var(--line);border-radius:8px;padding:12px;background:#fff;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:4px;">📋 Movimientos <span class="pill pill-neutral" style="margin-left:6px;">${movs}</span></div>
+        <div class="form-hint" style="margin-bottom:8px;">Recepciones, almacenamientos, reposiciones y envíos a picking. No borra los informes de despacho ni los productos.</div>
+        <button class="btn btn-danger btn-sm" style="width:100%;margin-top:0;" data-action="limpiar-movimientos" ${movs===0?'disabled style="opacity:.4;"':''}>
+          🗑 Borrar todos los movimientos (${movsNombre})
+        </button>
+      </div>
+
+      <div style="border:1.5px solid var(--line);border-radius:8px;padding:12px;background:#fff;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:4px;">🚚 Informes de despacho <span class="pill pill-neutral" style="margin-left:6px;">${despachos}</span></div>
+        <div class="form-hint" style="margin-bottom:8px;">Los CSVs importados con los camiones del proveedor. No borra los movimientos de recepción generados.</div>
+        <button class="btn btn-danger btn-sm" style="width:100%;margin-top:0;" data-action="limpiar-despachos" ${despachos===0?'disabled style="opacity:.4;"':''}>
+          🗑 Borrar todos los informes (${despachosNombre})
+        </button>
+      </div>
+
+      <div style="border:1.5px solid var(--line);border-radius:8px;padding:12px;background:#fff;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:4px;">📦 Productos <span class="pill pill-neutral" style="margin-left:6px;">${prods}</span></div>
+        <div class="form-hint" style="margin-bottom:8px;">El catálogo de productos cargado. Solo borra los productos, no los movimientos.</div>
+        <button class="btn btn-danger btn-sm" style="width:100%;margin-top:0;" data-action="limpiar-productos" ${prods===0?'disabled style="opacity:.4;"':''}>
+          🗑 Borrar todos los productos (${prodsNombre})
+        </button>
+      </div>
+
+      <div style="border:1.5px solid var(--line);border-radius:8px;padding:12px;background:#fff;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:4px;">📍 Posiciones <span class="pill pill-neutral" style="margin-left:6px;">${pos}</span></div>
+        <div class="form-hint" style="margin-bottom:8px;">Las posiciones de racks y picking recordadas por la app.</div>
+        <button class="btn btn-danger btn-sm" style="width:100%;margin-top:0;" data-action="limpiar-posiciones" ${pos===0?'disabled style="opacity:.4;"':''}>
+          🗑 Borrar todas las posiciones (${posNombre})
+        </button>
+      </div>
+
+      <div style="border:2px solid var(--danger);border-radius:8px;padding:12px;background:var(--danger-bg);">
+        <div style="font-weight:700;font-size:13px;color:var(--danger);margin-bottom:4px;">⚠️ Borrado total — Resetear todo</div>
+        <div class="form-hint" style="margin-bottom:8px;color:var(--danger);">Borra <strong>todos</strong> los movimientos, informes de despacho, productos y posiciones. Deja solo los usuarios configurados. El sistema queda como el primer día.</div>
+        <button class="btn btn-danger btn-sm" style="width:100%;margin-top:0;background:var(--danger);color:#fff;" data-action="limpiar-todo">
+          💥 Resetear TODO el sistema
+        </button>
+      </div>
+
+    </div>
   </div>`;
 }
 
@@ -2770,6 +2834,75 @@ function attachGlobalHandlers(){
       showToast('🗑 Movimiento eliminado y registrado en auditoría.');
       render();
     });
+  });
+
+  // ── LIMPIEZA DE DATOS ──
+  const limpiarMovBtn = document.querySelector('[data-action=limpiar-movimientos]');
+  if(limpiarMovBtn) limpiarMovBtn.addEventListener('click', async ()=>{
+    const n = state.movements.length;
+    if(!window.confirm(`⚠️ ¿Borrar los ${n} movimientos?\n\nEsto elimina recepciones, almacenamientos, reposiciones y envíos a picking.\nLos informes de despacho y los productos NO se borran.\n\nEsta acción no se puede deshacer.`)) return;
+    state.movements = [];
+    state._deletedMovements = [];
+    await saveKey('movements', state.movements);
+    await saveKey('_deletedMovements', []);
+    showToast(`🗑 ${n} movimiento${n!==1?'s':''} eliminado${n!==1?'s':''}.`);
+    render();
+  });
+
+  const limpiarDespBtn = document.querySelector('[data-action=limpiar-despachos]');
+  if(limpiarDespBtn) limpiarDespBtn.addEventListener('click', async ()=>{
+    const n = state.despachos.length;
+    if(!window.confirm(`⚠️ ¿Borrar los ${n} informes de despacho?\n\nLos movimientos de recepción generados a partir de estos informes NO se borran.\n\nEsta acción no se puede deshacer.`)) return;
+    state.despachos = [];
+    state.despachoTab = null;
+    await saveKey('despachos', state.despachos);
+    showToast(`🗑 ${n} informe${n!==1?'s':''} de despacho eliminado${n!==1?'s':''}.`);
+    render();
+  });
+
+  const limpiarProdBtn = document.querySelector('[data-action=limpiar-productos]');
+  if(limpiarProdBtn) limpiarProdBtn.addEventListener('click', async ()=>{
+    const n = state.products.length;
+    if(!window.confirm(`⚠️ ¿Borrar los ${n} productos del catálogo?\n\nLos movimientos existentes quedan, pero ya no van a poder mostrar el nombre del producto (solo el código).\n\nEsta acción no se puede deshacer.`)) return;
+    state.products = [];
+    await saveKey('products', state.products);
+    showToast(`🗑 ${n} producto${n!==1?'s':''} eliminado${n!==1?'s':''}.`);
+    render();
+  });
+
+  const limpiarPosBtn = document.querySelector('[data-action=limpiar-posiciones]');
+  if(limpiarPosBtn) limpiarPosBtn.addEventListener('click', async ()=>{
+    const n = state.positions.length;
+    if(!window.confirm(`⚠️ ¿Borrar las ${n} posiciones guardadas?\n\nLos movimientos no se ven afectados.\n\nEsta acción no se puede deshacer.`)) return;
+    state.positions = [];
+    await saveKey('positions', state.positions);
+    showToast(`🗑 ${n} posición${n!==1?'es':''} eliminada${n!==1?'s':''}.`);
+    render();
+  });
+
+  const limpiarTodoBtn = document.querySelector('[data-action=limpiar-todo]');
+  if(limpiarTodoBtn) limpiarTodoBtn.addEventListener('click', async ()=>{
+    const totalMovs = state.movements.length;
+    const totalDesp = state.despachos.length;
+    const totalProd = state.products.length;
+    const totalPos = state.positions.length;
+    if(!window.confirm(`💥 RESETEO TOTAL DEL SISTEMA\n\nSe van a borrar:\n• ${totalMovs} movimiento${totalMovs!==1?'s':''}\n• ${totalDesp} informe${totalDesp!==1?'s':''} de despacho\n• ${totalProd} producto${totalProd!==1?'s':''}\n• ${totalPos} posición${totalPos!==1?'es':''}\n\nLos usuarios y su configuración se mantienen.\n\n¿Estás seguro? Esta acción NO se puede deshacer.`)) return;
+    // Segunda confirmación
+    const texto = window.prompt('Para confirmar, escribí BORRAR TODO (en mayúsculas):');
+    if(texto !== 'BORRAR TODO'){ showToast('Cancelado. No coincide el texto de confirmación.'); return; }
+    state.movements = [];
+    state._deletedMovements = [];
+    state.despachos = [];
+    state.products = [];
+    state.positions = [];
+    state.despachoTab = null;
+    await saveKey('movements', []);
+    await saveKey('_deletedMovements', []);
+    await saveKey('despachos', []);
+    await saveKey('products', []);
+    await saveKey('positions', []);
+    showToast('✅ Sistema reseteado. Todo listo para empezar de cero.');
+    render();
   });
 }
 
