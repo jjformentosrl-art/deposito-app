@@ -577,7 +577,26 @@ function parseDespachoCSV(text){
       });
     }
   }
-  rawLineas.sort((a, b) => {
+  // Si el mismo código aparece más de una vez en el informe (p.ej. repartido en varias
+  // filas u órdenes de compra), se fusiona en una sola línea sumando los bultos.
+  const lineasPorCodigo = new Map();
+  rawLineas.forEach(l=>{
+    const existente = lineasPorCodigo.get(l.codigoProveedor);
+    if(existente){
+      existente.cantidad += l.cantidad;
+      if(l.remito && String(existente.remito||'').split(' / ').indexOf(l.remito) === -1){
+        existente.remito = existente.remito ? `${existente.remito} / ${l.remito}` : l.remito;
+      }
+      if(l.ordenCompra && String(existente.ordenCompra||'').split(' / ').indexOf(l.ordenCompra) === -1){
+        existente.ordenCompra = existente.ordenCompra ? `${existente.ordenCompra} / ${l.ordenCompra}` : l.ordenCompra;
+      }
+    } else {
+      lineasPorCodigo.set(l.codigoProveedor, {...l});
+    }
+  });
+  const lineasFusionadas = Array.from(lineasPorCodigo.values());
+
+  lineasFusionadas.sort((a, b) => {
     const na = parseInt(a.codigoProveedor, 10);
     const nb = parseInt(b.codigoProveedor, 10);
     if (!isNaN(na) && !isNaN(nb)) return nb - na;
@@ -585,7 +604,7 @@ function parseDespachoCSV(text){
   });
   return {
     nroCarga, fecha, totalGeneralDeclarado, chofer, telChofer, pallets,
-    lineas: rawLineas.map(l => ({...l, id: uid(), confirmada:false, recepcionMovId:null})),
+    lineas: lineasFusionadas.map(l => ({...l, id: uid(), confirmada:false, recepcionMovId:null})),
   };
 }
 function arcorToLocalCode(codigoProveedor){
