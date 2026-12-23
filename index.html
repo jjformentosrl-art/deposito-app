@@ -376,8 +376,41 @@
     box-shadow:var(--shadow-sm);
   }
   .truck-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}
-  .truck-title{font-size:17px;font-weight:800;color:var(--navy);}
-  .truck-meta{font-size:12px;color:var(--ink-soft);margin-top:2px;word-break:break-word;}
+  .truck-title{font-size:17px;font-weight:800;color:var(--navy);display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+  .truck-meta{font-size:12px;color:var(--ink-soft);margin-top:3px;word-break:break-word;}
+  .truck-kpis{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:11px;
+  }
+  .truck-kpi{
+    background:var(--surface-soft);border:1px solid var(--line);border-radius:10px;
+    padding:8px 6px;text-align:center;
+  }
+  .truck-kpi .k-val{
+    font-family:'JetBrains Mono',monospace;font-size:17px;font-weight:800;color:var(--navy);
+    line-height:1.15;font-variant-numeric:tabular-nums;
+  }
+  .truck-kpi .k-val.accent{color:var(--accent);}
+  .truck-kpi .k-lbl{font-size:10.5px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;margin-top:2px;}
+  .truck-details{
+    margin-top:10px;background:var(--surface-soft);border:1px solid var(--line);
+    border-radius:11px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;
+  }
+  .td-row{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.35;}
+  .td-ic{font-size:15px;flex-shrink:0;width:20px;text-align:center;margin-top:1px;}
+  .td-body{flex:1;min-width:0;word-break:break-word;}
+  .td-lbl{font-size:10.5px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.03em;display:block;}
+  .td-val{font-weight:700;color:var(--ink);}
+  .phone-link{
+    display:inline-flex;align-items:center;gap:4px;margin-top:4px;
+    background:#EEF2F6;color:var(--navy);border:1px solid #D5DEE8;
+    border-radius:7px;padding:4px 9px;font-size:12px;font-weight:700;text-decoration:none;
+    font-family:'JetBrains Mono',monospace;
+  }
+  .phone-link:active{background:var(--navy);color:#fff;}
+  .dup-card{
+    background:#FFFBEB;border:1.5px solid var(--warn-border);border-radius:var(--radius);
+    padding:14px;margin-bottom:12px;box-shadow:var(--shadow-sm);
+  }
   .progress-wrap{margin-top:12px;}
   .progress-labels{
     display:flex;justify-content:space-between;align-items:center;
@@ -784,6 +817,48 @@ async function saveDespacho(despacho){
   return { ok: true };
 }
 
+// Elimina un camión de forma segura (soft-delete compatible con "allow delete: if false" en Firestore).
+// Si ya tenía recepciones confirmadas, también limpia esos movimientos asociados.
+async function deleteDespacho(despacho){
+  if(!despacho || !despacho.id) return { ok: false, reason: 'Despacho inválido.' };
+  const deletedCopy = {
+    ...despacho,
+    eliminado: true,
+    eliminadoPor: userName(),
+    eliminadoEn: new Date().toISOString(),
+  };
+  const res = await saveKey('despacho_' + despacho.id, deletedCopy);
+  if(!res.ok) return res;
+
+  const estaEnLegacy = Array.isArray(legacyDespachos) && legacyDespachos.some(d => d && d.id === despacho.id);
+  despachoDocs.set(despacho.id, deletedCopy);
+
+  if(estaEnLegacy){
+    if(!despachoIndexIds.includes(despacho.id)){
+      despachoIndexIds = [...despachoIndexIds, despacho.id];
+      const idxRes = await saveKey('despachos_index', despachoIndexIds);
+      if(!idxRes.ok) return idxRes;
+    }
+  } else {
+    despachoIndexIds = despachoIndexIds.filter(id => id !== despacho.id);
+    const idxRes = await saveKey('despachos_index', despachoIndexIds);
+    if(!idxRes.ok) return idxRes;
+  }
+
+  // Quitar movimientos de recepción asociados a líneas de este camión eliminado
+  const lineaIds = new Set((despacho.lineas || []).map(l => l.id));
+  const movIds = new Set((despacho.lineas || []).map(l => l.recepcionMovId).filter(Boolean));
+  const antesMovs = state.movements.length;
+  const nuevosMovs = state.movements.filter(m => !movIds.has(m.id) && !(m.despachoLineaId && lineaIds.has(m.despachoLineaId)));
+  if(nuevosMovs.length !== antesMovs){
+    state.movements = nuevosMovs;
+    await saveKey('movements', state.movements);
+  }
+
+  rebuildDespachosState();
+  return { ok: true };
+}
+
 // ---------- SINCRONIZACIÓN EN TIEMPO REAL ----------
 const REALTIME_KEYS = ['products', 'movements', 'users'];
 let pendingRemoteRender = false;
@@ -1012,32 +1087,118 @@ function splitCSVLine(line){
   result.push(cur);
   return result;
 }
+function cleanCSVText(s){
+  return String(s == null ? '' : s).replace(/\u0000/g, 'Ñ').replace(/\s+/g, ' ').trim();
+}
 function parseDespachoCSV(text){
   const lines = text.split(/\r\n|\n|\r/);
-  let nroCarga = '', fecha = '', currentOrdenCompra = '', currentRemito = '', totalGeneralDeclarado = null;
+  let nroCarga = '', fecha = '', centroEmisor = '';
+  let operadorLogistico = '', empresaTransporte = '';
+  let chofer = '', telefonoChofer = '', cantidadPallets = null, horaEntrega = '';
+  let currentOrdenCompra = '', currentEmpresa = '', currentFactura = '', currentRemito = '';
+  let totalGeneralDeclarado = null;
+  let enDatosEnvio = false;
+  let prevNonEmptyLine = '';
+  const empresasSet = new Set();
+  const remitosSet = new Set();
+  const ordenesSet = new Set();
   const rawLineas = [];
+
   for(const raw of lines){
-    const line = raw.trim();
+    const line = raw.replace(/\u0000/g, 'Ñ').trim();
     if(!line) continue;
-    const parts = splitCSVLine(line).map(p=>p.trim());
+    const parts = splitCSVLine(line).map(cleanCSVText);
     const p0 = parts[0] || '';
-    if(/^Nro\.? de Carga/i.test(p0)){ nroCarga = parts[1]||''; fecha = parts[4]||''; continue; }
-    if(/^Orden de Compra$/i.test(p0)){ currentOrdenCompra = parts[1]||''; continue; }
-    if(/^Nro\.? de Factura/i.test(p0)){ currentRemito = parts[3]||''; continue; }
+    const firstNonEmptyAfter0 = parts.slice(1).find(x => x !== '') || '';
+
+    if(/^Nro\.? de Carga/i.test(p0)){
+      nroCarga = parts[1] || '';
+      fecha = parts[4] || parts[3] || '';
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^CENTRO DE DISTRIBUCI/i.test(p0)){
+      if(prevNonEmptyLine && !/^Nro\.? de Carga/i.test(prevNonEmptyLine)){
+        centroEmisor = prevNonEmptyLine;
+      }
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^Carga enviada a Operador Log/i.test(p0)){
+      operadorLogistico = firstNonEmptyAfter0;
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^Empresa de Transporte/i.test(p0)){
+      empresaTransporte = firstNonEmptyAfter0;
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^Datos de Env/i.test(p0)){
+      enDatosEnvio = true;
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^Chofer/i.test(p0)){
+      enDatosEnvio = true;
+      chofer = firstNonEmptyAfter0;
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^Tel[eé]fono/i.test(p0)){
+      if(enDatosEnvio && firstNonEmptyAfter0) telefonoChofer = firstNonEmptyAfter0;
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^Cantidad de Pallets/i.test(p0)){
+      const numStr = firstNonEmptyAfter0.replace(/[^\d.,]/g, '');
+      cantidadPallets = numStr !== '' ? numStr : null;
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^Hora de Entrega/i.test(p0)){
+      horaEntrega = firstNonEmptyAfter0;
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^Orden de Compra/i.test(p0)){
+      currentOrdenCompra = parts[1] || '';
+      if(currentOrdenCompra) ordenesSet.add(currentOrdenCompra);
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^Empresa$/i.test(p0)){
+      currentEmpresa = parts[1] || '';
+      if(currentEmpresa) empresasSet.add(currentEmpresa);
+      prevNonEmptyLine = p0;
+      continue;
+    }
+    if(/^Nro\.? de Factura/i.test(p0)){
+      currentFactura = parts[1] || '';
+      currentRemito = parts[3] || '';
+      if(currentRemito) remitosSet.add(currentRemito);
+      prevNonEmptyLine = p0;
+      continue;
+    }
     if((parts[1]||'') === 'Total General'){
       const tg = (parts[4]||'').trim();
       totalGeneralDeclarado = /^\d+$/.test(tg) ? parseInt(tg,10) : null;
+      prevNonEmptyLine = p0;
       continue;
     }
+
     const codigo = (parts[1]||'').trim();
     const cantidadRaw = (parts[4]||'').trim();
     const cantidad = /^\d+$/.test(cantidadRaw) ? parseInt(cantidadRaw, 10) : NaN;
     if(/^\d+$/.test(codigo) && !isNaN(cantidad) && cantidad > 0 && parts.length >= 5){
       rawLineas.push({
         ean: parts[0]||'', codigoProveedor: codigo, descripcion: parts[2]||'',
-        unidad: parts[3]||'', cantidad, ordenCompra: currentOrdenCompra, remito: currentRemito,
+        unidad: parts[3]||'', cantidad,
+        ordenCompra: currentOrdenCompra, empresa: currentEmpresa,
+        factura: currentFactura, remito: currentRemito,
       });
     }
+    prevNonEmptyLine = p0;
   }
   // Ordenar de mayor a menor por código proveedor para agilizar control visual
   rawLineas.sort((a, b) => {
@@ -1047,7 +1208,13 @@ function parseDespachoCSV(text){
     return String(b.codigoProveedor).localeCompare(String(a.codigoProveedor));
   });
   return {
-    nroCarga, fecha, totalGeneralDeclarado,
+    nroCarga, fecha, centroEmisor,
+    operadorLogistico, empresaTransporte,
+    chofer, telefonoChofer, cantidadPallets, horaEntrega,
+    empresas: Array.from(empresasSet),
+    remitos: Array.from(remitosSet),
+    ordenesCompra: Array.from(ordenesSet),
+    totalGeneralDeclarado,
     lineas: rawLineas.map(l => ({...l, id: uid(), confirmada:false, recepcionMovId:null})),
   };
 }
@@ -1056,8 +1223,8 @@ function arcorToLocalCode(codigoProveedor){
   return digits.length > 5 ? digits.slice(-5) : digits;
 }
 function despachoEstaAbierto(d){
-  if(d.cerradoManual) return false;
-  return d.lineas.some(l=>!l.confirmada);
+  if(!d || d.eliminado || d.cerradoManual) return false;
+  return Array.isArray(d.lineas) && d.lineas.some(l=>!l.confirmada);
 }
 function getDespachosAbiertos(){
   return state.despachos
@@ -1072,6 +1239,7 @@ function getRecepcionMovs(){
 function getDiferencias(){
   const out = [];
   state.despachos.forEach(d=>{
+    if(!d || d.eliminado || !Array.isArray(d.lineas)) return;
     d.lineas.forEach(l=>{
       if(!l.confirmada) return;
       const hayDiff = l.noRecibido || (typeof l.cantidadRecibida === 'number' && l.cantidadRecibida !== l.cantidad);
@@ -1337,9 +1505,25 @@ function renderRecepcion(){
       </div>
     </div>` : '';
 
+  const dup = state.form.pendingDuplicate;
+  const dupBanner = dup ? `
+    <div class="dup-card">
+      <div style="font-size:15px;font-weight:800;color:var(--warn);margin-bottom:4px;">
+        ⚠ La Carga ${esc(dup.despacho.nroCarga)} ya está cargada
+      </div>
+      <div style="font-size:13px;color:var(--ink);line-height:1.4;margin-bottom:12px;">
+        Ya tenés abierto este mismo número de carga${dup.existing.chofer ? ` (${esc(dup.existing.chofer)})` : ''}. ¿Te equivocaste de archivo o querés cargarlo igual?
+      </div>
+      <div class="row">
+        <button type="button" class="btn btn-primary btn-sm" style="width:100%;" data-action="cancelar-duplicado">Cancelar (no duplicar)</button>
+        <button type="button" class="btn btn-outline btn-sm" style="width:100%;" data-action="confirmar-duplicado">Cargar igual</button>
+      </div>
+    </div>` : '';
+
   if(!abiertos.length){
     return `
       ${errorBanner}
+      ${dupBanner}
       ${fileInput}
       <label class="upload-hero" for="despacho-file-input">
         <div class="u-ic">📄</div>
@@ -1360,6 +1544,7 @@ function renderRecepcion(){
 
   return `
     ${errorBanner}
+    ${dupBanner}
     ${fileInput}
     <label class="upload-compact" for="despacho-file-input">
       <div class="uc-left">
@@ -1397,18 +1582,99 @@ function renderDespachoPanel(d){
   const viewMode = state.despachoView[d.id] || 'pendientes';
   const query = state.despachoSearch[d.id] || '';
   const showConfirmClose = state.form.confirmCerrarDespacho === d.id;
+  const showConfirmDelete = state.form.confirmEliminarDespacho === d.id;
+  const detailsHidden = !!state.form['hideDetails_' + d.id];
+
+  const telClean = (d.telefonoChofer || '').replace(/[^\d+]/g, '');
+  const hasDetails = !!(d.chofer || d.telefonoChofer || d.operadorLogistico || d.empresaTransporte || d.horaEntrega || (d.empresas && d.empresas.length) || (d.remitos && d.remitos.length));
+  const remitosCount = Array.isArray(d.remitos) ? d.remitos.length : 0;
 
   return `
   <div class="truck-header">
     <div class="truck-top">
       <div style="min-width:0;">
-        <div class="truck-title">🚚 ${d.nroCarga ? `Carga ${esc(d.nroCarga)}` : 'Informe de despacho'}</div>
+        <div class="truck-title">
+          <span>🚚 ${d.nroCarga ? `Carga ${esc(d.nroCarga)}` : 'Informe de despacho'}</span>
+          ${d.centroEmisor ? `<span class="pill pill-neutral" style="font-size:10.5px;">${esc(d.centroEmisor)}</span>` : ''}
+        </div>
         <div class="truck-meta">
-          ${d.fecha ? `Fecha ${esc(d.fecha)} · ` : ''}${bultosDeclarados} bultos declarados${d.archivoNombre ? ` · ${esc(d.archivoNombre)}` : ''}
+          ${d.fecha ? `Fecha ${esc(d.fecha)}` : ''}${d.fecha && d.archivoNombre ? ' · ' : ''}${d.archivoNombre ? esc(d.archivoNombre) : ''}
         </div>
       </div>
       <span class="pill ${pendientes.length===0?'pill-ok':'pill-navy'}">${pct}%</span>
     </div>
+
+    <div class="truck-kpis">
+      <div class="truck-kpi">
+        <div class="k-val accent">${d.cantidadPallets != null && d.cantidadPallets !== '' ? esc(d.cantidadPallets) : '—'}</div>
+        <div class="k-lbl">Pallets</div>
+      </div>
+      <div class="truck-kpi">
+        <div class="k-val">${bultosDeclarados.toLocaleString('es-AR')}</div>
+        <div class="k-lbl">Bultos</div>
+      </div>
+      <div class="truck-kpi">
+        <div class="k-val">${controladas.length}/${total}</div>
+        <div class="k-lbl">Líneas</div>
+      </div>
+    </div>
+
+    ${hasDetails ? `
+      <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+        <button type="button" class="link-btn" style="font-size:12px;padding:2px 0;" data-action="toggle-truck-details" data-despacho-id="${d.id}">
+          ${detailsHidden ? '▾ Ver datos del camión y chofer' : '▴ Ocultar datos del camión'}
+        </button>
+      </div>
+      ${!detailsHidden ? `
+        <div class="truck-details">
+          ${(d.chofer || d.telefonoChofer) ? `
+            <div class="td-row">
+              <span class="td-ic">🧑‍✈️</span>
+              <div class="td-body">
+                <span class="td-lbl">Chofer</span>
+                ${d.chofer ? `<div class="td-val">${esc(d.chofer)}</div>` : ''}
+                ${d.telefonoChofer ? `<a class="phone-link" href="tel:${esc(telClean)}">📞 ${esc(d.telefonoChofer)}</a>` : ''}
+              </div>
+            </div>
+          ` : ''}
+          ${(d.operadorLogistico || d.empresaTransporte) ? `
+            <div class="td-row">
+              <span class="td-ic">🚛</span>
+              <div class="td-body">
+                <span class="td-lbl">Operador / Transporte</span>
+                <div class="td-val">
+                  ${d.operadorLogistico ? esc(d.operadorLogistico) : ''}
+                  ${d.operadorLogistico && d.empresaTransporte ? ' · ' : ''}
+                  ${d.empresaTransporte ? `Transp. ${esc(d.empresaTransporte)}` : ''}
+                </div>
+              </div>
+            </div>
+          ` : ''}
+          ${d.horaEntrega ? `
+            <div class="td-row">
+              <span class="td-ic">🕐</span>
+              <div class="td-body">
+                <span class="td-lbl">Entrega estimada</span>
+                <div class="td-val" style="font-weight:600;">${esc(d.horaEntrega)}</div>
+              </div>
+            </div>
+          ` : ''}
+          ${((d.empresas && d.empresas.length) || remitosCount > 0) ? `
+            <div class="td-row">
+              <span class="td-ic">📄</span>
+              <div class="td-body">
+                <span class="td-lbl">Empresas / Remitos</span>
+                <div class="td-val" style="font-weight:600;font-size:12.5px;">
+                  ${d.empresas && d.empresas.length ? esc(d.empresas.join(' · ')) : ''}
+                  ${d.empresas && d.empresas.length && remitosCount > 0 ? ' · ' : ''}
+                  ${remitosCount > 0 ? `${remitosCount} remito${remitosCount!==1?'s':''}` : ''}
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      ` : ''}
+    ` : ''}
 
     <div class="progress-wrap">
       <div class="progress-labels">
@@ -1442,17 +1708,32 @@ function renderDespachoPanel(d){
 
   <div class="card" style="margin-top:14px;padding:14px;">
     ${showConfirmClose ? `
-      <div style="font-size:13.5px;font-weight:700;color:var(--danger);margin-bottom:10px;line-height:1.4;">
+      <div style="font-size:13.5px;font-weight:700;color:var(--warn);margin-bottom:10px;line-height:1.4;">
         Quedan ${pendientes.length} línea${pendientes.length!==1?'s':''} sin controlar. Si cerrás el informe ahora, quedarán registradas como faltantes ("no controlado").
       </div>
       <div class="row">
         <button type="button" class="btn btn-outline btn-sm" style="width:100%;" data-action="cancelar-cerrar-informe">Cancelar</button>
-        <button type="button" class="btn btn-danger btn-sm" style="width:100%;" data-action="confirmar-cerrar-informe" data-despacho-id="${d.id}">Sí, cerrar</button>
+        <button type="button" class="btn btn-primary btn-sm" style="width:100%;" data-action="confirmar-cerrar-informe" data-despacho-id="${d.id}">Sí, cerrar</button>
+      </div>
+    ` : showConfirmDelete ? `
+      <div style="font-size:13.5px;font-weight:700;color:var(--danger);margin-bottom:10px;line-height:1.4;">
+        ${controladas.length > 0
+          ? `⚠ Este camión ya tiene ${controladas.length} línea${controladas.length!==1?'s':''} controlada${controladas.length!==1?'s':''}. Si lo eliminás, se borrará el camión y también esas recepciones y diferencias del historial.`
+          : `¿Eliminar la ${d.nroCarga ? `Carga ${esc(d.nroCarga)}` : 'carga'}? Se quitará por completo de la lista (ideal si se subió por error o repetida).`}
+      </div>
+      <div class="row">
+        <button type="button" class="btn btn-outline btn-sm" style="width:100%;" data-action="cancelar-eliminar-camion">Cancelar</button>
+        <button type="button" class="btn btn-danger btn-sm" style="width:100%;" data-action="confirmar-eliminar-camion" data-despacho-id="${d.id}">Sí, eliminar</button>
       </div>
     ` : `
-      <button type="button" class="btn btn-outline btn-sm" style="width:100%;" data-action="cerrar-informe" data-despacho-id="${d.id}">
-        Cerrar informe de este camión
-      </button>
+      <div class="row">
+        <button type="button" class="btn btn-outline btn-sm" style="width:100%;" data-action="cerrar-informe" data-despacho-id="${d.id}">
+          Cerrar informe
+        </button>
+        <button type="button" class="btn btn-danger-soft btn-sm" style="width:100%;" data-action="eliminar-camion" data-despacho-id="${d.id}">
+          🗑 Eliminar camión
+        </button>
+      </div>
     `}
   </div>`;
 }
@@ -1960,6 +2241,26 @@ function attachGlobalHandlers(){
   if(dismissErr) dismissErr.addEventListener('click', ()=>{ state.lastError = null; render(); });
 
   // --- RECEPCIÓN: Importar CSV ---
+  async function commitImportDespacho(despacho){
+    showToast('Guardando informe…');
+    const res = await saveDespacho(despacho);
+    if(!res.ok){
+      render();
+      return;
+    }
+    state.despachoTab = despacho.id;
+    state.despachoView[despacho.id] = 'pendientes';
+    state.form.pendingDuplicate = null;
+    resetLineaFormState();
+    const totalCargado = despacho.lineas.reduce((s,l)=>s+l.cantidad, 0);
+    let msg = `Camión importado: ${despacho.lineas.length} líneas (${totalCargado} bultos).`;
+    if(despacho.totalGeneralDeclarado && despacho.totalGeneralDeclarado !== totalCargado){
+      msg += ` Ojo: el informe declara ${despacho.totalGeneralDeclarado}.`;
+    }
+    showToast(msg, 'ok');
+    render();
+  }
+
   const despachoInput = document.getElementById('despacho-file-input');
   if(despachoInput){
     despachoInput.addEventListener('change', e=>{
@@ -1978,27 +2279,32 @@ function attachGlobalHandlers(){
             id: uid(),
             nroCarga: parsed.nroCarga,
             fecha: parsed.fecha,
+            centroEmisor: parsed.centroEmisor,
+            operadorLogistico: parsed.operadorLogistico,
+            empresaTransporte: parsed.empresaTransporte,
+            chofer: parsed.chofer,
+            telefonoChofer: parsed.telefonoChofer,
+            cantidadPallets: parsed.cantidadPallets,
+            horaEntrega: parsed.horaEntrega,
+            empresas: parsed.empresas,
+            remitos: parsed.remitos,
+            ordenesCompra: parsed.ordenesCompra,
             archivoNombre: file.name,
             importadoEn: new Date().toISOString(),
             totalGeneralDeclarado: parsed.totalGeneralDeclarado,
             lineas: parsed.lineas,
           };
-          showToast('Guardando informe…');
-          const res = await saveDespacho(despacho);
-          if(!res.ok){
+          // Detectar si el mismo número de carga ya está abierto para evitar duplicados por error
+          const existing = despacho.nroCarga
+            ? getDespachosAbiertos().find(x => x.nroCarga && x.nroCarga === despacho.nroCarga)
+            : null;
+          if(existing){
+            state.form.pendingDuplicate = { despacho, existing };
             render();
+            window.scrollTo(0, 0);
             return;
           }
-          state.despachoTab = despacho.id;
-          state.despachoView[despacho.id] = 'pendientes';
-          resetLineaFormState();
-          const totalCargado = parsed.lineas.reduce((s,l)=>s+l.cantidad, 0);
-          let msg = `Camión importado: ${parsed.lineas.length} líneas (${totalCargado} bultos).`;
-          if(parsed.totalGeneralDeclarado && parsed.totalGeneralDeclarado !== totalCargado){
-            msg += ` Ojo: el informe declara ${parsed.totalGeneralDeclarado}.`;
-          }
-          showToast(msg, 'ok');
-          render();
+          await commitImportDespacho(despacho);
         }catch(err){
           console.error('Error importando CSV:', err);
           showToast('No se pudo leer el CSV. Verificá el archivo.', 'danger');
@@ -2008,11 +2314,36 @@ function attachGlobalHandlers(){
     });
   }
 
+  document.querySelectorAll('[data-action=cancelar-duplicado]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      state.form.pendingDuplicate = null;
+      showToast('Importación cancelada.');
+      render();
+    });
+  });
+  document.querySelectorAll('[data-action=confirmar-duplicado]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const dup = state.form.pendingDuplicate;
+      if(!dup) return;
+      await commitImportDespacho(dup.despacho);
+    });
+  });
+
+  // --- RECEPCIÓN: Mostrar/ocultar detalles del camión ---
+  document.querySelectorAll('[data-action=toggle-truck-details]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const id = btn.getAttribute('data-despacho-id');
+      state.form['hideDetails_' + id] = !state.form['hideDetails_' + id];
+      render();
+    });
+  });
+
   // --- RECEPCIÓN: Cambiar camión ---
   document.querySelectorAll('[data-action=select-despacho-tab]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       state.despachoTab = btn.getAttribute('data-despacho-id');
       state.form.confirmCerrarDespacho = null;
+      state.form.confirmEliminarDespacho = null;
       resetLineaFormState();
       render();
     });
@@ -2085,6 +2416,7 @@ function attachGlobalHandlers(){
       if(!d) return;
       const pendientes = d.lineas.filter(l=>!l.confirmada).length;
       if(pendientes > 0){
+        state.form.confirmEliminarDespacho = null;
         state.form.confirmCerrarDespacho = id;
         render();
         return;
@@ -2119,6 +2451,31 @@ function attachGlobalHandlers(){
       state.form.confirmCerrarDespacho = null;
       resetLineaFormState();
       showToast('Informe cerrado.', 'warn');
+      render();
+    });
+  });
+
+  // --- RECEPCIÓN: Eliminar camión (por error o duplicado) ---
+  document.querySelectorAll('[data-action=eliminar-camion]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      state.form.confirmCerrarDespacho = null;
+      state.form.confirmEliminarDespacho = btn.getAttribute('data-despacho-id');
+      render();
+    });
+  });
+  document.querySelectorAll('[data-action=cancelar-eliminar-camion]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{ state.form.confirmEliminarDespacho = null; render(); });
+  });
+  document.querySelectorAll('[data-action=confirmar-eliminar-camion]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const id = btn.getAttribute('data-despacho-id');
+      const d = state.despachos.find(x => x.id === id);
+      if(!d) return;
+      const res = await deleteDespacho(d);
+      if(!res.ok){ render(); return; }
+      state.form.confirmEliminarDespacho = null;
+      resetLineaFormState();
+      showToast('Camión eliminado.', 'warn');
       render();
     });
   });
