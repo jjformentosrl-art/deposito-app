@@ -671,11 +671,30 @@ let state = {
   movements: [],
   users: [],           // [{ nombre, rol:'operativo'|'admin', pin:'' }]
   despachos: [],
+  lastError: null,     // error visible en pantalla si Firebase rechaza un guardado
   form: {},
   despachoTab: null,   // id del camión seleccionado
   despachoView: {},    // { [despachoId]: 'pendientes' | 'controladas' }
   despachoSearch: {},  // { [despachoId]: query }
 };
+
+// Almacenamiento separado para evitar el límite de 1 MB de Firestore en "despachos":
+// - legacyDespachos: lista histórica guardada en deposito_data/despachos (solo lectura)
+// - despachoDocs: mapa id -> despacho guardado individualmente en deposito_data/despacho_<id>
+// - despachoIndexIds: lista de ids en deposito_data/despachos_index
+let legacyDespachos = [];
+let despachoDocs = new Map();
+let despachoIndexIds = [];
+const subscribedDespachoIds = new Set();
+
+function rebuildDespachosState(){
+  const byId = new Map();
+  if(Array.isArray(legacyDespachos)){
+    legacyDespachos.forEach(d => { if(d && d.id) byId.set(d.id, d); });
+  }
+  despachoDocs.forEach((d, id) => { if(d && d.id) byId.set(id, d); });
+  state.despachos = Array.from(byId.values());
+}
 
 const DEFAULT_PRODUCTS = [];
 const DEFAULT_USERS = [
@@ -702,6 +721,21 @@ const db = firebase.firestore();
 const DATA_COLLECTION = 'deposito_data';
 
 // ---------- STORAGE HELPERS (Firestore) ----------
+function formatFirebaseError(e){
+  const code = e && e.code ? String(e.code) : '';
+  const msg = e && e.message ? String(e.message) : '';
+  if(code === 'permission-denied' || /permission/i.test(msg)){
+    return 'Sin permiso para escribir en Firebase (revisá las reglas de Firestore).';
+  }
+  if(code === 'invalid-argument' || /exceeds.*maximum.*size|1048576/i.test(msg)){
+    return 'El documento superó el límite de 1 MB de Firebase.';
+  }
+  if(code === 'unavailable' || /offline|network|failed to get/i.test(msg)){
+    return 'Sin conexión con Firebase. Revisá tu internet.';
+  }
+  return 'Error de Firebase' + (code ? ' (' + code + ')' : '') + (msg ? ': ' + msg.slice(0, 120) : '.');
+}
+
 async function loadKey(key, fallback){
   try{
     const snap = await db.collection(DATA_COLLECTION).doc(key).get();
@@ -720,16 +754,38 @@ async function saveKey(key, value){
       value: JSON.stringify(value),
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     });
-    return true;
+    state.lastError = null;
+    return { ok: true };
   }catch(e){
     console.error('Error guardando "'+key+'" en Firestore:', e);
-    showToast('No se pudo guardar. Revisá tu conexión.', 'danger');
-    return false;
+    const reason = formatFirebaseError(e);
+    state.lastError = reason;
+    showToast(reason, 'danger');
+    return { ok: false, reason };
   }
 }
 
+// Guarda un solo camión en su propio documento deposito_data/despacho_<id>
+// para no chocar nunca con el límite de 1 MB de Firestore ni pisar otros camiones.
+async function saveDespacho(despacho){
+  if(!despacho || !despacho.id) return { ok: false, reason: 'Despacho inválido.' };
+  const docId = 'despacho_' + despacho.id;
+  const res = await saveKey(docId, despacho);
+  if(!res.ok) return res;
+
+  despachoDocs.set(despacho.id, despacho);
+  if(!despachoIndexIds.includes(despacho.id)){
+    despachoIndexIds = [...despachoIndexIds, despacho.id];
+    const idxRes = await saveKey('despachos_index', despachoIndexIds);
+    if(!idxRes.ok) return idxRes;
+  }
+  subscribeSingleDespacho(despacho.id);
+  rebuildDespachosState();
+  return { ok: true };
+}
+
 // ---------- SINCRONIZACIÓN EN TIEMPO REAL ----------
-const REALTIME_KEYS = ['products', 'movements', 'users', 'despachos'];
+const REALTIME_KEYS = ['products', 'movements', 'users'];
 let pendingRemoteRender = false;
 
 function isTypingInField(){
@@ -743,6 +799,27 @@ function safeRerender(){
     render();
   }
 }
+
+function subscribeSingleDespacho(id){
+  if(!id || subscribedDespachoIds.has(id)) return;
+  subscribedDespachoIds.add(id);
+  db.collection(DATA_COLLECTION).doc('despacho_' + id).onSnapshot(snap => {
+    if(!snap.exists) return;
+    const data = snap.data();
+    if(!data || typeof data.value !== 'string') return;
+    let parsed;
+    try{ parsed = JSON.parse(data.value); }catch(e){ return; }
+    if(!parsed || !parsed.id) return;
+    const prev = despachoDocs.get(parsed.id);
+    if(prev && JSON.stringify(prev) === JSON.stringify(parsed)) return;
+    despachoDocs.set(parsed.id, parsed);
+    rebuildDespachosState();
+    safeRerender();
+  }, err => {
+    console.error('Error sincronizando despacho "'+id+'":', err);
+  });
+}
+
 function subscribeRealtime(){
   REALTIME_KEYS.forEach(key => {
     db.collection(DATA_COLLECTION).doc(key).onSnapshot(snap => {
@@ -765,6 +842,36 @@ function subscribeRealtime(){
     }, err => {
       console.error('Error de sincronización ("'+key+'"):', err);
     });
+  });
+
+  // Escuchar cambios en el documento histórico legacy (por si algún dispositivo viejo escribe)
+  db.collection(DATA_COLLECTION).doc('despachos').onSnapshot(snap => {
+    if(!snap.exists) return;
+    const data = snap.data();
+    if(!data || typeof data.value !== 'string') return;
+    let parsed;
+    try{ parsed = JSON.parse(data.value); }catch(e){ return; }
+    if(!Array.isArray(parsed)) return;
+    if(JSON.stringify(legacyDespachos) === JSON.stringify(parsed)) return;
+    legacyDespachos = parsed;
+    rebuildDespachosState();
+    safeRerender();
+  }, err => {
+    console.error('Error sincronizando despachos legacy:', err);
+  });
+
+  // Escuchar índice de camiones nuevos
+  db.collection(DATA_COLLECTION).doc('despachos_index').onSnapshot(snap => {
+    if(!snap.exists) return;
+    const data = snap.data();
+    if(!data || typeof data.value !== 'string') return;
+    let parsed;
+    try{ parsed = JSON.parse(data.value); }catch(e){ return; }
+    if(!Array.isArray(parsed)) return;
+    despachoIndexIds = parsed;
+    parsed.forEach(id => subscribeSingleDespacho(id));
+  }, err => {
+    console.error('Error sincronizando despachos_index:', err);
   });
 
   document.addEventListener('focusout', () => {
@@ -808,24 +915,34 @@ function renderTxtSizeBtn(dark){
 
 // ---------- INIT & MIGRACIÓN ----------
 async function init(){
-  const [products, movements, users, despachos] = await Promise.all([
+  const [products, movements, users, despachosLegacy, idxIds] = await Promise.all([
     loadKey('products', DEFAULT_PRODUCTS),
     loadKey('movements', []),
     loadKey('users', DEFAULT_USERS),
     loadKey('despachos', []),
+    loadKey('despachos_index', []),
   ]);
-  state.products = products;
-  state.movements = movements;
-  state.users = users.map(u => typeof u === 'string'
+  state.products = Array.isArray(products) ? products : [];
+  state.movements = Array.isArray(movements) ? movements : [];
+  state.users = (Array.isArray(users) ? users : DEFAULT_USERS).map(u => typeof u === 'string'
     ? { nombre: u, rol: 'operativo', pin: '' }
     : u
   );
-  state.despachos = despachos;
+  legacyDespachos = Array.isArray(despachosLegacy) ? despachosLegacy : [];
+  despachoIndexIds = Array.isArray(idxIds) ? idxIds : [];
+
+  if(despachoIndexIds.length){
+    const loadedDocs = await Promise.all(despachoIndexIds.map(id => loadKey('despacho_' + id, null)));
+    loadedDocs.forEach(d => { if(d && d.id) despachoDocs.set(d.id, d); });
+  }
+  rebuildDespachosState();
+
   state.txtZoom = loadTxtZoom();
   await migrarDatosIniciales();
   applyTxtZoom();
   render();
   subscribeRealtime();
+  despachoIndexIds.forEach(id => subscribeSingleDespacho(id));
 }
 
 async function migrarDatosIniciales(){
@@ -1212,15 +1329,23 @@ function renderRecepcion(){
   }
 
   const fileInput = `<input type="file" id="despacho-file-input" class="sr-file-input" accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel,text/plain">`;
+  const errorBanner = state.lastError ? `
+    <div class="card" style="background:var(--danger-bg);border-color:var(--danger-border);padding:12px 14px;margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+        <div style="font-size:13px;font-weight:700;color:var(--danger);line-height:1.4;">⚠ ${esc(state.lastError)}</div>
+        <button type="button" class="search-clear" id="dismiss-error-btn" style="background:#fff;color:var(--danger);">✕</button>
+      </div>
+    </div>` : '';
 
   if(!abiertos.length){
     return `
+      ${errorBanner}
+      ${fileInput}
       <label class="upload-hero" for="despacho-file-input">
         <div class="u-ic">📄</div>
         <h2>Importar informe de camión</h2>
         <p>Elegí el archivo <strong>.csv</strong> del proveedor para empezar a controlar la descarga línea por línea.</p>
         <span class="btn btn-primary" style="pointer-events:none;">+ Seleccionar archivo CSV</span>
-        ${fileInput}
       </label>
       <div class="card">
         <div class="empty" style="padding:18px 8px;">
@@ -1234,6 +1359,8 @@ function renderRecepcion(){
   const active = abiertos.find(d => d.id === state.despachoTab) || abiertos[0];
 
   return `
+    ${errorBanner}
+    ${fileInput}
     <label class="upload-compact" for="despacho-file-input">
       <div class="uc-left">
         <div class="uc-ic">📄</div>
@@ -1243,7 +1370,6 @@ function renderRecepcion(){
         </div>
       </div>
       <span class="pill pill-navy">+ CSV</span>
-      ${fileInput}
     </label>
 
     <div class="truck-tabs">
@@ -1830,6 +1956,9 @@ function attachGlobalHandlers(){
     });
   });
 
+  const dismissErr = document.getElementById('dismiss-error-btn');
+  if(dismissErr) dismissErr.addEventListener('click', ()=>{ state.lastError = null; render(); });
+
   // --- RECEPCIÓN: Importar CSV ---
   const despachoInput = document.getElementById('despacho-file-input');
   if(despachoInput){
@@ -1854,11 +1983,15 @@ function attachGlobalHandlers(){
             totalGeneralDeclarado: parsed.totalGeneralDeclarado,
             lineas: parsed.lineas,
           };
-          state.despachos.push(despacho);
+          showToast('Guardando informe…');
+          const res = await saveDespacho(despacho);
+          if(!res.ok){
+            render();
+            return;
+          }
           state.despachoTab = despacho.id;
           state.despachoView[despacho.id] = 'pendientes';
           resetLineaFormState();
-          await saveKey('despachos', state.despachos);
           const totalCargado = parsed.lineas.reduce((s,l)=>s+l.cantidad, 0);
           let msg = `Camión importado: ${parsed.lineas.length} líneas (${totalCargado} bultos).`;
           if(parsed.totalGeneralDeclarado && parsed.totalGeneralDeclarado !== totalCargado){
@@ -1867,6 +2000,7 @@ function attachGlobalHandlers(){
           showToast(msg, 'ok');
           render();
         }catch(err){
+          console.error('Error importando CSV:', err);
           showToast('No se pudo leer el CSV. Verificá el archivo.', 'danger');
         }
       };
@@ -1956,7 +2090,8 @@ function attachGlobalHandlers(){
         return;
       }
       d.cerradoManual = true;
-      await saveKey('despachos', state.despachos);
+      const res = await saveDespacho(d);
+      if(!res.ok){ d.cerradoManual = false; render(); return; }
       showToast('Informe cerrado.', 'ok');
       render();
     });
@@ -1969,7 +2104,8 @@ function attachGlobalHandlers(){
       const id = btn.getAttribute('data-despacho-id');
       const d = state.despachos.find(x => x.id === id);
       if(!d) return;
-      d.lineas.forEach(l=>{
+      const copy = JSON.parse(JSON.stringify(d));
+      copy.lineas.forEach(l=>{
         if(!l.confirmada){
           l.confirmada = true;
           l.noRecibido = true;
@@ -1977,10 +2113,11 @@ function attachGlobalHandlers(){
           l.notaDiferencia = l.notaDiferencia || 'No controlado — informe cerrado manualmente';
         }
       });
-      d.cerradoManual = true;
+      copy.cerradoManual = true;
+      const res = await saveDespacho(copy);
+      if(!res.ok){ render(); return; }
       state.form.confirmCerrarDespacho = null;
       resetLineaFormState();
-      await saveKey('despachos', state.despachos);
       showToast('Informe cerrado.', 'warn');
       render();
     });
@@ -2226,11 +2363,16 @@ function attachDespachoListHandlers(){
       const nota = ((document.getElementById('linea-nota')||{}).value || '').trim();
 
       if(cantidad === 0){
-        linea.confirmada = true;
-        linea.noRecibido = true;
-        linea.cantidadRecibida = 0;
-        linea.notaDiferencia = nota || 'No llegó';
-        await saveKey('despachos', state.despachos);
+        const copy = JSON.parse(JSON.stringify(despacho));
+        const lCopy = copy.lineas.find(l => l.id === lineaId);
+        if(lCopy){
+          lCopy.confirmada = true;
+          lCopy.noRecibido = true;
+          lCopy.cantidadRecibida = 0;
+          lCopy.notaDiferencia = nota || 'No llegó';
+        }
+        const res = await saveDespacho(copy);
+        if(!res.ok){ render(); return; }
         resetLineaFormState();
         showToast(`Registrado como faltante: ${linea.descripcion}.`, 'warn');
         render();
@@ -2248,17 +2390,28 @@ function attachDespachoListHandlers(){
         fechaIngreso: (document.getElementById('linea-fechaIngreso')||{}).value || todayISO(),
         despachoLineaId: linea.id,
       };
+      const copy = JSON.parse(JSON.stringify(despacho));
+      const lCopy = copy.lineas.find(l => l.id === lineaId);
+      if(lCopy){
+        lCopy.confirmada = true;
+        lCopy.recepcionMovId = mov.id;
+        lCopy.cantidadRecibida = cantidad;
+        lCopy.notaDiferencia = nota;
+      }
+      const despRes = await saveDespacho(copy);
+      if(!despRes.ok){ render(); return; }
+
       state.movements.push(mov);
-      linea.confirmada = true;
-      linea.recepcionMovId = mov.id;
-      linea.cantidadRecibida = cantidad;
-      linea.notaDiferencia = nota;
-      await saveKey('movements', state.movements);
-      await saveKey('despachos', state.despachos);
+      const movRes = await saveKey('movements', state.movements);
+      if(!movRes.ok){
+        state.movements.pop();
+        render();
+        return;
+      }
       resetLineaFormState();
 
       const diff = cantidad !== linea.cantidad;
-      const camionCompleto = despacho.lineas.every(l => l.confirmada);
+      const camionCompleto = copy.lineas.every(l => l.confirmada);
       showToast(
         camionCompleto
           ? '🎉 ¡Camión completo! Todas las líneas controladas.'
@@ -2283,12 +2436,17 @@ function attachDespachoListHandlers(){
       await resolveAndLinkProduct(linea, true);
 
       const nota = ((document.getElementById('linea-nota')||{}).value || '').trim();
-      linea.confirmada = true;
-      linea.noRecibido = true;
-      linea.cantidadRecibida = 0;
-      linea.notaDiferencia = nota || 'No llegó';
+      const copy = JSON.parse(JSON.stringify(despacho));
+      const lCopy = copy.lineas.find(l => l.id === lineaId);
+      if(lCopy){
+        lCopy.confirmada = true;
+        lCopy.noRecibido = true;
+        lCopy.cantidadRecibida = 0;
+        lCopy.notaDiferencia = nota || 'No llegó';
+      }
+      const res = await saveDespacho(copy);
+      if(!res.ok){ render(); return; }
       resetLineaFormState();
-      await saveKey('despachos', state.despachos);
       showToast(`Marcado como faltante: ${linea.descripcion}.`, 'warn');
       render();
     });
