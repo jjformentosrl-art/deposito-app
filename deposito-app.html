@@ -1,0 +1,2353 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover, user-scalable=yes">
+<meta name="theme-color" content="#16202C">
+<title>Recepción de Depósito</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<style>
+  :root{
+    --outer-bg:#E2DFD6;
+    --bg:#F4F2EC;
+    --surface:#FFFFFF;
+    --surface-soft:#FAF9F5;
+    --ink:#18202A;
+    --ink-soft:#5C6570;
+    --ink-muted:#868F9A;
+    --navy:#16202C;
+    --navy-light:#243347;
+    --accent:#EE5A08;
+    --accent-dark:#D44D04;
+    --accent-soft:#FFF1E8;
+    --yellow:#FFD23F;
+    --ok:#15803D;
+    --ok-bg:#DCFCE7;
+    --ok-border:#86EFAC;
+    --warn:#B45309;
+    --warn-bg:#FEF3C7;
+    --warn-border:#FCD34D;
+    --danger:#B91C1C;
+    --danger-bg:#FEE2E2;
+    --danger-border:#FCA5A5;
+    --line:#E5E0D5;
+    --line-strong:#CFC8B8;
+    --radius:14px;
+    --radius-sm:10px;
+    --shadow-sm:0 1px 3px rgba(22,32,44,.06), 0 1px 2px rgba(22,32,44,.04);
+    --shadow-md:0 6px 20px rgba(22,32,44,.10);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;background:var(--outer-bg);color:var(--ink);font-family:'Inter',system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;}
+  h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.015em;}
+  button,input,select{font-family:inherit;}
+
+  /* Contenedor fijo estilo celular (siempre vista móvil, incluso en PC) */
+  #app{
+    width:100%;
+    max-width:460px;
+    margin:0 auto;
+    min-height:100dvh;
+    background:var(--bg);
+    display:flex;
+    flex-direction:column;
+    position:relative;
+    box-shadow:0 0 36px rgba(22,32,44,.16);
+    padding-bottom:calc(82px + env(safe-area-inset-bottom,0px));
+    zoom:var(--txt-zoom,1);
+  }
+  @media (max-width:480px){
+    html,body{background:var(--bg);}
+    #app{max-width:100%;box-shadow:none;}
+  }
+
+  /* Barra superior */
+  .topbar{
+    background:var(--navy);
+    color:#fff;
+    padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    position:sticky;
+    top:0;
+    z-index:30;
+    box-shadow:0 2px 10px rgba(0,0,0,.15);
+  }
+  .topbar .brand{display:flex;flex-direction:column;min-width:0;}
+  .topbar .brand small{
+    font-family:'JetBrains Mono',monospace;
+    font-size:10px;
+    font-weight:700;
+    color:var(--yellow);
+    letter-spacing:.08em;
+    text-transform:uppercase;
+  }
+  .topbar h1{font-size:18px;color:#fff;line-height:1.15;}
+  .topbar-right{display:flex;align-items:center;gap:8px;flex-shrink:0;}
+  .user-pill{
+    display:inline-flex;align-items:center;gap:6px;
+    background:rgba(255,255,255,.10);
+    color:#E2E8F0;
+    padding:5px 10px;
+    border-radius:99px;
+    font-size:12px;
+    font-weight:600;
+    max-width:140px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .user-pill .rol-dot{width:7px;height:7px;border-radius:50%;background:var(--yellow);flex-shrink:0;}
+  .icon-btn{
+    background:rgba(255,255,255,.10);
+    border:1px solid rgba(255,255,255,.18);
+    color:#E2E8F0;
+    border-radius:8px;
+    height:34px;
+    padding:0 10px;
+    font-size:12px;
+    font-weight:700;
+    cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  }
+  .icon-btn:active{background:rgba(255,255,255,.22);}
+  .icon-btn-dark{
+    background:#fff;
+    border:1.5px solid var(--line-strong);
+    color:var(--navy);
+  }
+  .icon-btn-dark:active{background:var(--bg);}
+
+  /* Contenido principal */
+  .content{flex:1;padding:14px 14px 18px;}
+
+  /* Tarjetas */
+  .card{
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:16px;
+    margin-bottom:14px;
+    box-shadow:var(--shadow-sm);
+  }
+  .card-title{font-size:16px;font-weight:800;color:var(--navy);margin-bottom:4px;}
+  .card-sub{font-size:13px;color:var(--ink-soft);line-height:1.4;margin-bottom:12px;}
+
+  /* Etiquetas e inputs (16px evita auto-zoom en iPhone) */
+  label.field-lbl{
+    display:block;
+    font-size:11.5px;
+    font-weight:700;
+    color:var(--ink-soft);
+    margin:12px 0 5px;
+    text-transform:uppercase;
+    letter-spacing:.04em;
+  }
+  input[type=text],input[type=number],input[type=date],input[type=password],select{
+    width:100%;
+    padding:12px 12px;
+    border:1.5px solid var(--line-strong);
+    border-radius:var(--radius-sm);
+    font-size:16px;
+    background:#fff;
+    color:var(--ink);
+    min-height:46px;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  input:focus,select:focus{
+    outline:none;
+    border-color:var(--accent);
+    box-shadow:0 0 0 3px rgba(238,90,8,.16);
+  }
+  .row{display:flex;gap:10px;}
+  .row > *{flex:1;min-width:0;}
+  .hint{font-size:12px;color:var(--ink-soft);line-height:1.4;margin-top:5px;}
+
+  /* Botones táctiles cómodos */
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    border:none;
+    border-radius:var(--radius-sm);
+    padding:13px 16px;
+    min-height:48px;
+    font-weight:700;
+    font-size:15px;
+    cursor:pointer;
+    width:100%;
+    transition:transform .08s, background .15s;
+    text-decoration:none;
+  }
+  .btn:active{transform:scale(.985);}
+  .btn-primary{background:var(--accent);color:#fff;}
+  .btn-primary:active{background:var(--accent-dark);}
+  .btn-ok{background:var(--ok);color:#fff;}
+  .btn-ok:active{background:#166534;}
+  .btn-navy{background:var(--navy);color:#fff;}
+  .btn-navy:active{background:var(--navy-light);}
+  .btn-outline{background:#fff;color:var(--navy);border:1.5px solid var(--line-strong);}
+  .btn-outline:active{background:var(--bg);}
+  .btn-danger-soft{background:var(--danger-bg);color:var(--danger);border:1px solid var(--danger-border);}
+  .btn-danger-soft:active{background:#FECACA;}
+  .btn-danger{background:var(--danger);color:#fff;}
+  .btn-sm{min-height:38px;padding:8px 13px;font-size:13px;width:auto;border-radius:9px;}
+  .btn-xs{min-height:32px;padding:5px 10px;font-size:12px;width:auto;border-radius:8px;}
+  .link-btn{
+    background:none;border:none;color:var(--accent);font-weight:700;font-size:13.5px;
+    cursor:pointer;padding:4px 0;display:inline-flex;align-items:center;gap:4px;
+  }
+
+  /* Badges y etiquetas */
+  .code-tag{
+    display:inline-flex;align-items:center;
+    font-family:'JetBrains Mono',monospace;
+    font-weight:700;
+    font-size:12.5px;
+    background:var(--navy);
+    color:var(--yellow);
+    padding:3px 8px;
+    border-radius:6px;
+    letter-spacing:.02em;
+    font-variant-numeric:tabular-nums;
+  }
+  .code-tag-soft{
+    background:#EEF2F6;
+    color:var(--navy);
+    border:1px solid #D5DEE8;
+  }
+  .pill{
+    display:inline-flex;align-items:center;gap:4px;
+    font-size:11.5px;font-weight:700;
+    padding:3px 9px;border-radius:99px;
+    white-space:nowrap;
+  }
+  .pill-ok{background:var(--ok-bg);color:var(--ok);}
+  .pill-warn{background:var(--warn-bg);color:var(--warn);}
+  .pill-danger{background:var(--danger-bg);color:var(--danger);}
+  .pill-neutral{background:#ECE9E1;color:var(--ink-soft);}
+  .pill-navy{background:var(--navy);color:var(--yellow);}
+
+  /* Pantalla de inicio / Login */
+  .auth-wrap{
+    flex:1;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    padding:28px 20px 36px;
+    position:relative;
+  }
+  .auth-top-ctrl{
+    position:absolute;
+    top:calc(16px + env(safe-area-inset-top,0px));
+    right:16px;
+  }
+  .auth-hero-icon{
+    width:56px;height:56px;border-radius:16px;
+    background:var(--navy);color:var(--yellow);
+    display:flex;align-items:center;justify-content:center;
+    font-size:28px;margin-bottom:16px;
+    box-shadow:var(--shadow-md);
+  }
+  .auth-wrap h1{font-size:26px;color:var(--navy);margin-bottom:6px;}
+  .auth-sub{font-size:14px;color:var(--ink-soft);margin-bottom:24px;line-height:1.45;}
+  .role-list{display:flex;flex-direction:column;gap:12px;}
+  .role-card{
+    background:#fff;
+    border:1.5px solid var(--line);
+    border-radius:var(--radius);
+    padding:16px;
+    display:flex;align-items:center;gap:14px;
+    text-align:left;cursor:pointer;
+    box-shadow:var(--shadow-sm);
+    width:100%;
+    transition:border-color .15s, transform .08s;
+  }
+  .role-card:active{transform:scale(.99);border-color:var(--accent);}
+  .role-card.selected{border-color:var(--accent);background:var(--accent-soft);}
+  .role-ic{
+    width:46px;height:46px;border-radius:12px;
+    background:var(--bg);
+    display:flex;align-items:center;justify-content:center;
+    font-size:22px;flex-shrink:0;
+  }
+  .role-card.selected .role-ic{background:#fff;}
+  .role-info{flex:1;min-width:0;}
+  .role-info .t{font-size:16px;font-weight:700;color:var(--navy);}
+  .role-info .d{font-size:12.5px;color:var(--ink-soft);margin-top:2px;line-height:1.35;}
+  .role-arrow{color:var(--ink-muted);font-size:18px;font-weight:700;}
+  .pin-box{
+    margin-top:18px;
+    background:#fff;
+    border:1.5px solid var(--line);
+    border-radius:var(--radius);
+    padding:16px;
+    box-shadow:var(--shadow-sm);
+  }
+  .pin-input{
+    letter-spacing:.38em;
+    font-size:24px !important;
+    font-weight:800;
+    text-align:center;
+    font-family:'JetBrains Mono',monospace;
+  }
+  .error-text{color:var(--danger);font-size:13px;font-weight:600;margin-top:8px;text-align:center;}
+
+  /* Subir CSV */
+  .upload-hero{
+    background:#fff;
+    border:2px dashed var(--line-strong);
+    border-radius:var(--radius);
+    padding:26px 18px;
+    text-align:center;
+    margin-bottom:14px;
+    display:block;
+    cursor:pointer;
+  }
+  .upload-hero:active{border-color:var(--accent);background:var(--accent-soft);}
+  .upload-hero .u-ic{
+    width:54px;height:54px;border-radius:14px;
+    background:var(--accent-soft);color:var(--accent);
+    display:inline-flex;align-items:center;justify-content:center;
+    font-size:26px;margin-bottom:10px;
+  }
+  .upload-hero h2{font-size:17px;color:var(--navy);margin-bottom:4px;}
+  .upload-hero p{font-size:13px;color:var(--ink-soft);margin:0 0 14px;line-height:1.4;}
+  .upload-compact{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    background:#fff;
+    border:1.5px dashed var(--line-strong);
+    border-radius:12px;
+    padding:10px 14px;
+    margin-bottom:12px;
+    cursor:pointer;
+  }
+  .upload-compact:active{border-color:var(--accent);background:var(--accent-soft);}
+  .upload-compact .uc-left{display:flex;align-items:center;gap:10px;min-width:0;}
+  .upload-compact .uc-ic{
+    width:34px;height:34px;border-radius:9px;
+    background:var(--accent-soft);color:var(--accent);
+    display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0;
+  }
+  .upload-compact .uc-txt{font-size:13.5px;font-weight:700;color:var(--navy);}
+  .upload-compact .uc-sub{font-size:11.5px;color:var(--ink-soft);}
+  .sr-file-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;}
+
+  /* Pestañas de camiones */
+  .truck-tabs{
+    display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch;
+  }
+  .truck-tabs::-webkit-scrollbar{display:none;}
+  .truck-tab{
+    flex-shrink:0;
+    background:#fff;
+    border:1.5px solid var(--line);
+    border-radius:12px;
+    padding:9px 13px;
+    font-size:13px;font-weight:700;
+    color:var(--ink-soft);
+    cursor:pointer;
+    display:inline-flex;align-items:center;gap:7px;
+    box-shadow:var(--shadow-sm);
+  }
+  .truck-tab.active{
+    background:var(--navy);
+    border-color:var(--navy);
+    color:#fff;
+  }
+  .truck-tab .t-badge{
+    display:inline-flex;align-items:center;justify-content:center;
+    min-width:22px;height:20px;padding:0 6px;border-radius:99px;
+    font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;
+    background:var(--accent);color:#fff;
+  }
+  .truck-tab.active .t-badge{background:var(--yellow);color:var(--navy);}
+
+  /* Cabecera del camión con barra de progreso */
+  .truck-header{
+    background:#fff;
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:14px 15px;
+    margin-bottom:12px;
+    box-shadow:var(--shadow-sm);
+  }
+  .truck-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}
+  .truck-title{font-size:17px;font-weight:800;color:var(--navy);}
+  .truck-meta{font-size:12px;color:var(--ink-soft);margin-top:2px;word-break:break-word;}
+  .progress-wrap{margin-top:12px;}
+  .progress-labels{
+    display:flex;justify-content:space-between;align-items:center;
+    font-size:12px;font-weight:700;color:var(--ink-soft);margin-bottom:6px;
+    font-variant-numeric:tabular-nums;
+  }
+  .progress-track{
+    height:9px;border-radius:99px;background:#EAE6DC;overflow:hidden;
+  }
+  .progress-fill{
+    height:100%;border-radius:99px;
+    background:linear-gradient(90deg,var(--accent),#F59E0B);
+    transition:width .25s ease;
+  }
+  .progress-fill.done{background:var(--ok);}
+
+  /* Filtro segmentado */
+  .seg-ctrl{
+    display:flex;background:#E9E5DB;border-radius:10px;padding:3px;gap:3px;margin-top:12px;
+  }
+  .seg-btn{
+    flex:1;border:none;background:transparent;border-radius:8px;
+    padding:8px 10px;font-size:13px;font-weight:700;color:var(--ink-soft);
+    cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  }
+  .seg-btn.active{background:#fff;color:var(--navy);box-shadow:0 1px 3px rgba(0,0,0,.09);}
+  .seg-count{
+    font-size:11px;font-weight:800;padding:1px 7px;border-radius:99px;
+    background:rgba(22,32,44,.08);color:var(--navy);font-variant-numeric:tabular-nums;
+  }
+  .seg-btn.active .seg-count.warn{background:var(--danger-bg);color:var(--danger);}
+
+  /* Buscador */
+  .search-box{
+    display:flex;align-items:center;gap:8px;
+    background:#fff;
+    border:1.5px solid var(--line-strong);
+    border-radius:12px;
+    padding:0 12px;
+    min-height:48px;
+    margin-bottom:10px;
+    box-shadow:var(--shadow-sm);
+  }
+  .search-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(238,90,8,.14);}
+  .search-box input{
+    flex:1;border:none;background:transparent;padding:11px 0;min-height:0;
+    font-size:16px;color:var(--ink);
+  }
+  .search-box input:focus{box-shadow:none;outline:none;}
+  .search-clear{
+    background:#ECE9E1;border:none;color:var(--ink-soft);
+    width:26px;height:26px;border-radius:50%;font-size:14px;font-weight:700;
+    cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+  }
+  .list-caption{
+    font-size:12px;font-weight:600;color:var(--ink-soft);
+    margin:0 2px 10px;display:flex;justify-content:space-between;align-items:center;
+  }
+
+  /* Tarjeta de línea de despacho */
+  .linea-card{
+    background:#fff;
+    border:1.5px solid var(--line);
+    border-radius:var(--radius);
+    margin-bottom:10px;
+    box-shadow:var(--shadow-sm);
+    overflow:hidden;
+    transition:border-color .15s;
+  }
+  .linea-card.open{border-color:var(--accent);box-shadow:0 4px 16px rgba(238,90,8,.12);}
+  .linea-card.is-done{border-left:4px solid var(--ok);}
+  .linea-card.is-diff{border-left:4px solid var(--warn);}
+  .linea-card.is-missing{border-left:4px solid var(--danger);}
+  .linea-summary{
+    padding:13px 14px;
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    cursor:pointer;
+  }
+  .linea-info{flex:1;min-width:0;}
+  .linea-top-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:5px;}
+  .linea-name{font-size:15px;font-weight:700;color:var(--ink);line-height:1.3;word-break:break-word;}
+  .linea-sub{font-size:12px;color:var(--ink-soft);margin-top:4px;display:flex;flex-wrap:wrap;gap:8px;}
+  .linea-right{
+    display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;
+  }
+  .qty-badge{
+    background:var(--bg);
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:5px 10px;
+    text-align:center;
+    min-width:64px;
+  }
+  .qty-badge .q-num{
+    font-family:'JetBrains Mono',monospace;
+    font-size:18px;font-weight:800;color:var(--navy);line-height:1.1;
+    font-variant-numeric:tabular-nums;
+  }
+  .qty-badge .q-lbl{font-size:10px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;}
+
+  /* Formulario de control dentro de la tarjeta */
+  .linea-drawer{
+    border-top:1px solid var(--line);
+    background:var(--surface-soft);
+    padding:14px;
+  }
+  .stepper-row{
+    display:flex;align-items:center;gap:10px;
+  }
+  .step-btn{
+    width:52px;height:52px;border-radius:12px;
+    border:1.5px solid var(--line-strong);
+    background:#fff;color:var(--navy);
+    font-size:24px;font-weight:700;line-height:1;
+    cursor:pointer;flex-shrink:0;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  .step-btn:active{background:var(--navy);color:#fff;border-color:var(--navy);}
+  .qty-input-big{
+    flex:1;text-align:center;
+    font-family:'JetBrains Mono',monospace !important;
+    font-size:24px !important;font-weight:800;
+    height:52px;padding:8px !important;
+    font-variant-numeric:tabular-nums;
+  }
+  .diff-banner{
+    margin-top:8px;padding:9px 12px;border-radius:10px;
+    font-size:13px;font-weight:700;display:flex;align-items:center;gap:7px;
+  }
+  .diff-banner.ok{background:var(--ok-bg);color:var(--ok);}
+  .diff-banner.warn{background:var(--warn-bg);color:var(--warn);}
+  .diff-banner.danger{background:var(--danger-bg);color:var(--danger);}
+  .nota-highlight{border-color:var(--warn) !important;background:#FFFBEB !important;}
+
+  /* Bloque de vinculación de producto */
+  .link-box{
+    background:#fff;
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:10px 12px;
+    margin-top:12px;
+  }
+  .link-row{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .link-prod-txt{font-size:13px;font-weight:600;color:var(--ink);min-width:0;word-break:break-word;}
+  .prod-picker-list{
+    margin-top:8px;
+    max-height:190px;
+    overflow-y:auto;
+    border:1px solid var(--line);
+    border-radius:9px;
+    background:#fff;
+  }
+  .prod-pick-item{
+    padding:10px 12px;
+    border-bottom:1px solid var(--line);
+    cursor:pointer;
+    display:flex;align-items:center;gap:8px;
+    font-size:13px;
+  }
+  .prod-pick-item:last-child{border-bottom:none;}
+  .prod-pick-item:active{background:var(--accent-soft);}
+
+  /* Estadísticas */
+  .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;}
+  .stat-grid-2{grid-template-columns:repeat(2,1fr);}
+  .stat-card{
+    background:#fff;border:1px solid var(--line);border-radius:12px;
+    padding:12px 10px;text-align:center;box-shadow:var(--shadow-sm);
+  }
+  .stat-card .s-num{
+    font-family:'JetBrains Mono',monospace;
+    font-size:22px;font-weight:800;color:var(--navy);line-height:1.15;
+    font-variant-numeric:tabular-nums;
+  }
+  .stat-card .s-num.accent{color:var(--accent);}
+  .stat-card .s-num.danger{color:var(--danger);}
+  .stat-card .s-lbl{font-size:11px;font-weight:700;color:var(--ink-soft);margin-top:3px;text-transform:uppercase;}
+
+  /* Filas de listas (Historial / Usuarios) */
+  .list-row{
+    padding:12px 0;
+    border-bottom:1px solid var(--line);
+    display:flex;justify-content:space-between;align-items:flex-start;gap:10px;
+  }
+  .list-row:last-child{border-bottom:none;padding-bottom:2px;}
+  .list-row:first-child{padding-top:2px;}
+  .list-main{flex:1;min-width:0;}
+  .list-title{font-size:14.5px;font-weight:700;color:var(--ink);line-height:1.3;}
+  .list-meta{
+    font-size:12px;color:var(--ink-soft);margin-top:5px;
+    display:flex;flex-wrap:wrap;align-items:center;gap:6px;
+  }
+  .nota-chip{
+    margin-top:6px;
+    background:#FFFBEB;border:1px solid var(--warn-border);color:#92400E;
+    padding:6px 10px;border-radius:8px;font-size:12.5px;font-weight:500;
+  }
+
+  /* Estado vacío */
+  .empty{
+    text-align:center;padding:28px 16px;color:var(--ink-soft);font-size:14px;line-height:1.45;
+  }
+  .empty .e-ic{font-size:32px;margin-bottom:8px;opacity:.7;}
+
+  /* Barra inferior */
+  .bottom-nav{
+    position:fixed;
+    bottom:0;left:0;right:0;
+    max-width:460px;margin:0 auto;
+    background:var(--navy);
+    border-top:2px solid rgba(255,210,63,.35);
+    display:flex;
+    z-index:35;
+    padding-bottom:env(safe-area-inset-bottom,0px);
+    box-shadow:0 -4px 16px rgba(0,0,0,.14);
+  }
+  @media (max-width:480px){.bottom-nav{max-width:100%;}}
+  .bottom-nav button{
+    flex:1;background:none;border:none;color:#94A3B8;
+    padding:10px 6px 9px;
+    font-size:11.5px;font-weight:700;
+    display:flex;flex-direction:column;align-items:center;gap:4px;
+    cursor:pointer;position:relative;
+  }
+  .bottom-nav button.active{color:var(--yellow);}
+  .bottom-nav button.active::before{
+    content:'';position:absolute;top:0;left:22%;right:22%;height:3px;
+    background:var(--yellow);border-radius:0 0 4px 4px;
+  }
+  .bottom-nav .nav-ic{font-size:20px;line-height:1;position:relative;}
+  .nav-dot{
+    position:absolute;top:-3px;right:-10px;
+    background:var(--accent);color:#fff;
+    font-size:10px;font-weight:800;min-width:17px;height:17px;
+    padding:0 4px;border-radius:99px;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+
+  /* Toast flotante (no provoca re-render) */
+  #toast-slot{
+    position:fixed;
+    bottom:calc(88px + env(safe-area-inset-bottom,0px));
+    left:50%;transform:translateX(-50%);
+    z-index:60;width:calc(100% - 28px);max-width:420px;
+    pointer-events:none;
+    display:flex;justify-content:center;
+  }
+  .toast-msg{
+    background:var(--navy);color:#fff;
+    padding:11px 16px;border-radius:12px;
+    font-size:13.5px;font-weight:600;
+    box-shadow:0 8px 24px rgba(0,0,0,.28);
+    text-align:center;line-height:1.35;
+    animation:toastIn .18s ease-out;
+  }
+  .toast-msg.ok{background:#14532D;}
+  .toast-msg.warn{background:#92400E;}
+  .toast-msg.danger{background:#991B1B;}
+  @keyframes toastIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
+
+  .loading-screen{
+    flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:10px;color:var(--ink-soft);font-size:14px;font-weight:600;min-height:100dvh;
+  }
+  .spinner{
+    width:32px;height:32px;border:3px solid var(--line-strong);
+    border-top-color:var(--accent);border-radius:50%;
+    animation:spin .7s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .divider{border:none;border-top:1px solid var(--line);margin:14px 0;}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="loading-screen">
+    <div class="spinner"></div>
+    <span>Cargando recepción…</span>
+  </div>
+</div>
+<div id="toast-slot" aria-live="polite"></div>
+
+<script>
+// ---------- STATE ----------
+let state = {
+  mode: null,          // null (landing), 'operativo', 'admin'
+  user: null,          // { nombre, rol }
+  tab: 'recepcion',    // 'recepcion', 'actividad' (operativo), 'historial' (admin), 'usuarios' (admin)
+  txtZoom: 1,          // 1, 1.15, 1.3 (preferencia local del dispositivo)
+  products: [],
+  movements: [],
+  users: [],           // [{ nombre, rol:'operativo'|'admin', pin:'' }]
+  despachos: [],
+  form: {},
+  despachoTab: null,   // id del camión seleccionado
+  despachoView: {},    // { [despachoId]: 'pendientes' | 'controladas' }
+  despachoSearch: {},  // { [despachoId]: query }
+};
+
+const DEFAULT_PRODUCTS = [];
+const DEFAULT_USERS = [
+  { nombre: 'Admin', rol: 'admin', pin: '1234' },
+  { nombre: 'Operario 1', rol: 'operativo', pin: '0000' },
+];
+const OLD_SAMPLE_PRODUCT_CODES = ['PRD-0001','PRD-0002','PRD-0003','PRD-0004'];
+
+// Relación Código Arcor -> Código propio, importada desde el Excel del 26/08/2026.
+const ARCOR_IMPORT_2026_08 = [{"codigo":"236","nombre":"D. DE LECHE P.N.450g","vence":true,"codigoProveedor":"1000236"},{"codigo":"241","nombre":"TOMATE PELADO LC 24x","vence":true,"codigoProveedor":"1000241"},{"codigo":"296","nombre":"PULPA TOM.LC T/B 12x","vence":true,"codigoProveedor":"1000296"},{"codigo":"1002","nombre":"CEREAL MIX PASION CH","vence":true,"codigoProveedor":"1001002"},{"codigo":"1009","nombre":"ROCKLETS 12x24x20g.","vence":true,"codigoProveedor":"1001009"},{"codigo":"1042","nombre":"BOCADITO HOLANDA x50","vence":true,"codigoProveedor":"1001042"},{"codigo":"1104","nombre":"CREMINO SURTIDO 6x94","vence":true,"codigoProveedor":"1001104"},{"codigo":"1608","nombre":"ACEITE MAIZ ARCOR","vence":true,"codigoProveedor":"1001608"},{"codigo":"1732","nombre":"KESITAS ESTUCHE 16x1","vence":true,"codigoProveedor":"1001732"},{"codigo":"1782","nombre":"MAST. ARCOR 10x 240u","vence":true,"codigoProveedor":"1001782"},{"codigo":"1831","nombre":"PULPA TOM.SALSATI 1","vence":true,"codigoProveedor":"1001831"},{"codigo":"1832","nombre":"PURE TOM.SALSATI 12","vence":true,"codigoProveedor":"1001832"},{"codigo":"1999","nombre":"MOGUL OSITOS 12x12x3","vence":true,"codigoProveedor":"1001999"},{"codigo":"2001","nombre":"MOGUL TIBURON 12x12x","vence":true,"codigoProveedor":"1002001"},{"codigo":"2141","nombre":"RODAJAS ACIDAS 198u.","vence":true,"codigoProveedor":"1002141"},{"codigo":"2170","nombre":"M.PLUS ACIDOS CEREZA","vence":true,"codigoProveedor":"1002170"},{"codigo":"2190","nombre":"B.CABSHA ACRIL. NEGR","vence":true,"codigoProveedor":"1002190"},{"codigo":"2201","nombre":"BOC. CABSHA 48x10g","vence":true,"codigoProveedor":"1002201"},{"codigo":"2232","nombre":"LOTZA FIZZ x48u.","vence":true,"codigoProveedor":"1002232"},{"codigo":"2301","nombre":"VIBORITAS 12x12x30g.","vence":true,"codigoProveedor":"1002301"},{"codigo":"2426","nombre":"M.PLUS ACIDOS NARANJ","vence":true,"codigoProveedor":"1002426"},{"codigo":"2528","nombre":"M. POP S FRUTAL x50u","vence":true,"codigoProveedor":"1002528"},{"codigo":"2529","nombre":"B. MR. POP S FRUTAL","vence":true,"codigoProveedor":"1002529"},{"codigo":"2624","nombre":"MORAS  6 x 500g","vence":true,"codigoProveedor":"1002624"},{"codigo":"2631","nombre":"DIENTES 6x500g.","vence":true,"codigoProveedor":"1002631"},{"codigo":"2965","nombre":"RODAJAS CRAZY 465g.","vence":true,"codigoProveedor":"1002965"},{"codigo":"3081","nombre":"MOGUL JELLY BUTTON","vence":true,"codigoProveedor":"1003081"},{"codigo":"3092","nombre":"MOGUL EUCALIPTUS 1k.","vence":true,"codigoProveedor":"1003092"},{"codigo":"3096","nombre":"MOGUL ANILLOS 6x1k.","vence":true,"codigoProveedor":"1003096"},{"codigo":"3101","nombre":"CHOC. FLIAR. AGUILA","vence":true,"codigoProveedor":"1003101"},{"codigo":"3107","nombre":"AGUILA BCO 15x100g.","vence":true,"codigoProveedor":"1003107"},{"codigo":"3113","nombre":"MOGUL CONITOS 6x1k.","vence":true,"codigoProveedor":"1003113"},{"codigo":"3269","nombre":"TOPLINE7 MANDARINA 3","vence":true,"codigoProveedor":"1003269"},{"codigo":"3274","nombre":"ROCKLETS 12x18x40g.","vence":true,"codigoProveedor":"1003274"},{"codigo":"3312","nombre":"ALF.TATIN NEG.56x33g","vence":true,"codigoProveedor":"1003312"},{"codigo":"3313","nombre":"ALF.TATIN BCO. 56x3","vence":true,"codigoProveedor":"1003313"},{"codigo":"3442","nombre":"VIENA 470g. 64u.","vence":true,"codigoProveedor":"1003442"},{"codigo":"3465","nombre":"OBLEA B O B LECH8X20","vence":true,"codigoProveedor":"1003465"},{"codigo":"3466","nombre":"OBLEA B O B BCA.8X20","vence":true,"codigoProveedor":"1003466"},{"codigo":"3746","nombre":"SALADIX DUO 24x80g.","vence":true,"codigoProveedor":"1003746"},{"codigo":"3750","nombre":"ALF.ByN 3.0 NEGRO 21","vence":true,"codigoProveedor":"1003750"},{"codigo":"3777","nombre":"CRIOLLITAS INDI 56x1","vence":true,"codigoProveedor":"1003777"},{"codigo":"3786","nombre":"CEREAL MIX ORIGINAL","vence":true,"codigoProveedor":"1003786"},{"codigo":"3789","nombre":"CEREAL MIX ALM/CHOC","vence":true,"codigoProveedor":"1003789"},{"codigo":"3792","nombre":"CEREAL MIX LIGHT MAN","vence":true,"codigoProveedor":"1003792"},{"codigo":"3972","nombre":"HEL. CONO BOB 14x135cc","vence":true,"codigoProveedor":"1003972"},{"codigo":"4013","nombre":"TURRONES x50 UNID","vence":true,"codigoProveedor":"1004013"},{"codigo":"4015","nombre":"TURRON AGRUPADO 20x1","vence":true,"codigoProveedor":"1004015"},{"codigo":"4053","nombre":"ALF. TATIN \"3\" BCO 2","vence":true,"codigoProveedor":"1004053"},{"codigo":"4056","nombre":"ALF. TATIN \"3\" LECHE","vence":true,"codigoProveedor":"1004056"},{"codigo":"4266","nombre":"MINI ROCKLETS 12x44x","vence":true,"codigoProveedor":"1004266"},{"codigo":"4303","nombre":"ALF.BOB LECHE40x40g.","vence":true,"codigoProveedor":"1004303"},{"codigo":"4305","nombre":"ALF.BOB BCO 40x40g","vence":true,"codigoProveedor":"1004305"},{"codigo":"4542","nombre":"HEL. 3 CREMAS CHOC/VAIN/DDL 8x1kg","vence":true,"codigoProveedor":"1004542"},{"codigo":"4680","nombre":"M.PLUS ZERO CHERRY","vence":true,"codigoProveedor":"1004680"},{"codigo":"4681","nombre":"M.PLUS ZERO DURAZ","vence":true,"codigoProveedor":"1004681"},{"codigo":"4682","nombre":"M.PLUS ZERO MENTHOL","vence":true,"codigoProveedor":"1004682"},{"codigo":"4713","nombre":"SAQ. RELL. FRUTAS 81","vence":true,"codigoProveedor":"1004713"},{"codigo":"4848","nombre":"ALF.TOFI TRIPLE NEG.","vence":true,"codigoProveedor":"1004848"},{"codigo":"5011","nombre":"BATATA CAJON CHOC. x","vence":true,"codigoProveedor":"1005011"},{"codigo":"5012","nombre":"BATATA CAJON LISO x5","vence":true,"codigoProveedor":"1005012"},{"codigo":"5044","nombre":"BATATA ARC.EST.x500","vence":true,"codigoProveedor":"1005044"},{"codigo":"5046","nombre":"MEMBRILLO ARC.EST","vence":true,"codigoProveedor":"1005046"},{"codigo":"5048","nombre":"BATATA C/CHOC. x 500","vence":true,"codigoProveedor":"1005048"},{"codigo":"5058","nombre":"MEMBRILLO CAJON x 5k","vence":true,"codigoProveedor":"1005058"},{"codigo":"5111","nombre":"TOPLINE 7 STRAWBERRY","vence":true,"codigoProveedor":"1005111"},{"codigo":"5312","nombre":"COFLER BLOCK 8x20x38","vence":true,"codigoProveedor":"1005312"},{"codigo":"5671","nombre":"TOMATE CUBETEADO ARC","vence":true,"codigoProveedor":"1005671"},{"codigo":"5679","nombre":"TOMATE LATA ARCOR x4","vence":true,"codigoProveedor":"1005679"},{"codigo":"6020","nombre":"ROLLO MOGUL x 12 Un.","vence":true,"codigoProveedor":"1006020"},{"codigo":"6072","nombre":"CELOFAN LECHE 30x25g","vence":true,"codigoProveedor":"1006072"},{"codigo":"6074","nombre":"CELOFAN BCO. 30x25g","vence":true,"codigoProveedor":"1006074"},{"codigo":"6139","nombre":"ALF.B-O-B.NGO.AGRUP.","vence":true,"codigoProveedor":"1006139"},{"codigo":"6140","nombre":"ALF.BON O BON\"3\"LECH","vence":true,"codigoProveedor":"1006140"},{"codigo":"6171","nombre":"MOGUL GUSANITO 6x500","vence":true,"codigoProveedor":"1006171"},{"codigo":"6178","nombre":"MOGUL PIECITOS 12x12","vence":true,"codigoProveedor":"1006178"},{"codigo":"6408","nombre":"BARRITA AGUILA 24x24","vence":true,"codigoProveedor":"1006408"},{"codigo":"6596","nombre":"ALF. BLOCK TRI21x60g","vence":true,"codigoProveedor":"1006596"},{"codigo":"6616","nombre":"PULPA TOM. TETRA x 5","vence":true,"codigoProveedor":"1006616"},{"codigo":"6747","nombre":"BATA.CHOC.LATA2x5kg","vence":true,"codigoProveedor":"1006747"},{"codigo":"6768","nombre":"TORTITA BLACK 24x125","vence":true,"codigoProveedor":"1006768"},{"codigo":"6770","nombre":"TORTITAS CHOCOL. x12","vence":true,"codigoProveedor":"1006770"},{"codigo":"6815","nombre":"BATATA LATA 2x5kg.","vence":true,"codigoProveedor":"1006815"},{"codigo":"6817","nombre":"MEMBRILLO LATA 2x5k","vence":true,"codigoProveedor":"1006817"},{"codigo":"6900","nombre":"CH.TOPLINE MENTA 20u","vence":true,"codigoProveedor":"1006900"},{"codigo":"6901","nombre":"CH. TOP LINE FRUT","vence":true,"codigoProveedor":"1006901"},{"codigo":"6906","nombre":"CH.TOPLINE STRONG 20","vence":true,"codigoProveedor":"1006906"},{"codigo":"6907","nombre":"CH. TOP LINE DEFENSE","vence":true,"codigoProveedor":"1006907"},{"codigo":"6934","nombre":"CH.TOPLINE SANDIA 20","vence":true,"codigoProveedor":"1006934"},{"codigo":"6973","nombre":"SALADIX PIZZA x100g.","vence":true,"codigoProveedor":"1006973"},{"codigo":"7048","nombre":"SERRANAS SAND.48x112","vence":true,"codigoProveedor":"1007048"},{"codigo":"7049","nombre":"SERRANAS SANDW.x3u.","vence":true,"codigoProveedor":"1007049"},{"codigo":"7167","nombre":"SALADIX JAMON x100g.","vence":true,"codigoProveedor":"1007167"},{"codigo":"7168","nombre":"SALADIX CALABRESA x1","vence":true,"codigoProveedor":"1007168"},{"codigo":"7198","nombre":"REX ESTUCHE 16x125g.","vence":true,"codigoProveedor":"1007198"},{"codigo":"7227","nombre":"BOMBON TOFI LECHE 12","vence":true,"codigoProveedor":"1007227"},{"codigo":"7390","nombre":"CHUP.TROMPITO 12x50g","vence":true,"codigoProveedor":"1007390"},{"codigo":"7463","nombre":"TAB.TOFI LECHE 28g","vence":true,"codigoProveedor":"1007463"},{"codigo":"7464","nombre":"TAB.TOFI BLANCO 27g","vence":true,"codigoProveedor":"1007464"},{"codigo":"7466","nombre":"T.TOFI LECHE 15x55g","vence":true,"codigoProveedor":"1007466"},{"codigo":"7467","nombre":"T.TOFI BCO 15x55g","vence":true,"codigoProveedor":"1007467"},{"codigo":"8794","nombre":"CHOCOLITO LECHE 24x","vence":true,"codigoProveedor":"1008794"},{"codigo":"9341","nombre":"OPERA SIMPLE 28x92g.","vence":true,"codigoProveedor":"1009341"},{"codigo":"9419","nombre":"OPERA SIMPLE 56x55g.","vence":true,"codigoProveedor":"1009419"},{"codigo":"9461","nombre":"CRIOL.MAS GDE 36x169","vence":true,"codigoProveedor":"1009461"},{"codigo":"9462","nombre":"CRIOL.MAS GDE12x3x16","vence":true,"codigoProveedor":"1009462"},{"codigo":"9463","nombre":"CRIOLLITAS S/SAL 36x","vence":true,"codigoProveedor":"1009463"},{"codigo":"9464","nombre":"CRIOLLITAS S/SAL 12x","vence":true,"codigoProveedor":"1009464"},{"codigo":"9509","nombre":"OPERA 4PACK 14x220g.","vence":true,"codigoProveedor":"1009509"},{"codigo":"9537","nombre":"ALF. TOFI TRIPLE BCO","vence":true,"codigoProveedor":"1009537"},{"codigo":"9808","nombre":"CHOCLO AMAR.CREM ARC","vence":true,"codigoProveedor":"1009808"},{"codigo":"9825","nombre":"HEL. CONO COFLER 2 14x135cc.","vence":true,"codigoProveedor":"1009825"},{"codigo":"9849","nombre":"CHOCLO LC CREMOSO 24","vence":true,"codigoProveedor":"1009849"},{"codigo":"9919","nombre":"ALF ByN 3.0 BCO 21u.","vence":true,"codigoProveedor":"1009919"},{"codigo":"10057","nombre":"/M.PLUS ZERO STRONG","vence":true,"codigoProveedor":"1010057"},{"codigo":"10128","nombre":"MENTHOPLUS MENTHOL 1","vence":true,"codigoProveedor":"1010128"},{"codigo":"10129","nombre":"MENTHOPLUS CHERRY 12","vence":true,"codigoProveedor":"1010129"},{"codigo":"10130","nombre":"MENTHOPLUS STRONG 12","vence":true,"codigoProveedor":"1010130"},{"codigo":"10131","nombre":"MENTHOPLUS MIEL 12X1","vence":true,"codigoProveedor":"1010131"},{"codigo":"10132","nombre":"MENTHOPLUS MENTA 12X","vence":true,"codigoProveedor":"1010132"},{"codigo":"10173","nombre":"KESITAS 32ux75g.","vence":true,"codigoProveedor":"1010173"},{"codigo":"10174","nombre":"REX  32ux75g.","vence":true,"codigoProveedor":"1010174"},{"codigo":"10204","nombre":"CRIOLLITAS ORIGINAL","vence":true,"codigoProveedor":"1010204"},{"codigo":"10301","nombre":"KETCHUP.DOYPACK LC","vence":true,"codigoProveedor":"1010301"},{"codigo":"10302","nombre":"KETCHUP.PICANT.DP.LC","vence":true,"codigoProveedor":"1010302"},{"codigo":"10336","nombre":"COFLER AIRE LECHE 8x","vence":true,"codigoProveedor":"1010336"},{"codigo":"10337","nombre":"COFLER AIRE BCO. 8x2","vence":true,"codigoProveedor":"1010337"},{"codigo":"10338","nombre":"COFLER AIRE MIXTO 8x","vence":true,"codigoProveedor":"1010338"},{"codigo":"10340","nombre":"COFLER AIRE LECHE 8x","vence":true,"codigoProveedor":"1010340"},{"codigo":"10341","nombre":"COFLER AIRE BCO.8x10","vence":true,"codigoProveedor":"1010341"},{"codigo":"10342","nombre":"COFLER AIRE MIXTO 8x","vence":true,"codigoProveedor":"1010342"},{"codigo":"10343","nombre":"COFLER AIRE ALMEND.8","vence":true,"codigoProveedor":"1010343"},{"codigo":"10344","nombre":"COFLER AIRE LECHE 4x","vence":true,"codigoProveedor":"1010344"},{"codigo":"10345","nombre":"COFLER AIRE BCO.4x12","vence":true,"codigoProveedor":"1010345"},{"codigo":"10346","nombre":"COFLER AIRE MIXTO 4x","vence":true,"codigoProveedor":"1010346"},{"codigo":"10347","nombre":"COFLER AIRE ALMEND.4","vence":true,"codigoProveedor":"1010347"},{"codigo":"10348","nombre":"COFLER LECHE 10x55g.","vence":true,"codigoProveedor":"1010348"},{"codigo":"10350","nombre":"COFLER ALMEND.x55g.","vence":true,"codigoProveedor":"1010350"},{"codigo":"10352","nombre":"COFLER CONFITE","vence":true,"codigoProveedor":"1010352"},{"codigo":"10353","nombre":"COFLER CHOCOLINAS 12","vence":true,"codigoProveedor":"1010353"},{"codigo":"10374","nombre":"COFLER BLOCK GIGANTE","vence":true,"codigoProveedor":"1010374"},{"codigo":"10582","nombre":"CHOC.TAZA AGUILA 6x1","vence":true,"codigoProveedor":"1010582"},{"codigo":"10594","nombre":"TOM.CUBE.LC.2X12x400","vence":true,"codigoProveedor":"1010594"},{"codigo":"10600","nombre":"BEBIDA BC MULTIFRUTA","vence":true,"codigoProveedor":"1010600"},{"codigo":"10609","nombre":"BEBIDA BC NAR.24x200","vence":true,"codigoProveedor":"1010609"},{"codigo":"10610","nombre":"BEBIDA BC MANZ.24x20","vence":true,"codigoProveedor":"1010610"},{"codigo":"10673","nombre":"MAS.ARCOR SUPER PACK","vence":true,"codigoProveedor":"1010673"},{"codigo":"10693","nombre":"BOMBON DE FRUTA POTE","vence":true,"codigoProveedor":"1010693"},{"codigo":"10747","nombre":"MOGUL FRUTILLA c/CRE","vence":true,"codigoProveedor":"1010747"},{"codigo":"10763","nombre":"ROCKLETS BOLSA 32x15","vence":true,"codigoProveedor":"1010763"},{"codigo":"10770","nombre":"COFLER 3 PLACERES 12","vence":true,"codigoProveedor":"1010770"},{"codigo":"10792","nombre":"SALSA AGUILA 20x320g","vence":true,"codigoProveedor":"1010792"},{"codigo":"10798","nombre":"BOMBON AGUILA MENTA","vence":true,"codigoProveedor":"1010798"},{"codigo":"10885","nombre":"GAJITOS 12x485g","vence":true,"codigoProveedor":"1010885"},{"codigo":"11013","nombre":"OBLEA XL LECHE BOB 8","vence":true,"codigoProveedor":"1011013"},{"codigo":"11028","nombre":"MANI C/CH.. BLOCK","vence":true,"codigoProveedor":"1011028"},{"codigo":"11074","nombre":"GALLETITAS ROCKLET 3","vence":true,"codigoProveedor":"1011074"},{"codigo":"11090","nombre":"M.PLUS ACIDO MANZANA","vence":true,"codigoProveedor":"1011090"},{"codigo":"11190","nombre":"HW COLMILLOS  12x12x","vence":true,"codigoProveedor":"1011190"},{"codigo":"11240","nombre":"HEL. GELATO D.LECHE 6x250cc","vence":true,"codigoProveedor":"1011240"},{"codigo":"11257","nombre":"HEL. GELATO GRANIZADO 6x250cc","vence":true,"codigoProveedor":"1011257"},{"codigo":"11265","nombre":"HEL. PALITO BOMBON ADIVINANZAS 30x60cc","vence":true,"codigoProveedor":"1011265"},{"codigo":"11283","nombre":"COFLER BLOCK MEDIANO","vence":true,"codigoProveedor":"1011283"},{"codigo":"11316","nombre":"HEL. PALITO ROCKLETS COLORES 16x60cc.","vence":true,"codigoProveedor":"1011316"},{"codigo":"11318","nombre":"HEL. COFLER ALMENDRAS 16x80cc","vence":true,"codigoProveedor":"1011318"},{"codigo":"11328","nombre":"HEL.COFLER BLOCK 16ux80cc","vence":true,"codigoProveedor":"1011328"},{"codigo":"11330","nombre":"HEL.SLICE FRUTILLA 22x70cc","vence":true,"codigoProveedor":"1011330"},{"codigo":"11331","nombre":"HEL.SLICE LIMON 22x70cc.","vence":true,"codigoProveedor":"1011331"},{"codigo":"11554","nombre":"M.PLUS CAFE LATTE 12","vence":true,"codigoProveedor":"1011554"},{"codigo":"11584","nombre":"COFLER AIRE TOFI 8x1","vence":true,"codigoProveedor":"1011584"},{"codigo":"11586","nombre":"COFLER AIRE BOB 8x10","vence":true,"codigoProveedor":"1011586"},{"codigo":"11587","nombre":"COFLER BLOCKAZO","vence":true,"codigoProveedor":"1011587"},{"codigo":"11599","nombre":"ROCKLETON 12x16x13.5","vence":true,"codigoProveedor":"1011599"},{"codigo":"11601","nombre":"BARRITA AGUILA 60%CA","vence":true,"codigoProveedor":"1011601"},{"codigo":"11612","nombre":"TURRON CHOCOLATADA 4","vence":true,"codigoProveedor":"1011612"},{"codigo":"11646","nombre":"ROLLO MOGUL EXTREME","vence":true,"codigoProveedor":"1011646"},{"codigo":"11658","nombre":"MINI ROCKLETS BOLSA","vence":true,"codigoProveedor":"1011658"},{"codigo":"11661","nombre":"ALF TOFI SIMPLENEGRO","vence":true,"codigoProveedor":"1011661"},{"codigo":"11663","nombre":"ALF TOFI GLASE 36X44","vence":true,"codigoProveedor":"1011663"},{"codigo":"11695","nombre":"GALLETA BLOCK 30x124","vence":true,"codigoProveedor":"1011695"},{"codigo":"11777","nombre":"BOB REG.CHOCOLINAS 1","vence":true,"codigoProveedor":"1011777"},{"codigo":"11803","nombre":"EVOLUTION CEREZA 12x","vence":true,"codigoProveedor":"1011803"},{"codigo":"11807","nombre":"SIMPLE FIBRA 6FX60U","vence":true,"codigoProveedor":"1011807"},{"codigo":"11808","nombre":"SIMPLE VITALIDAD6X60","vence":true,"codigoProveedor":"1011808"},{"codigo":"11809","nombre":"EVOLUTION BLUEBERRY","vence":true,"codigoProveedor":"1011809"},{"codigo":"11810","nombre":"MR.POPS EVOL.SURTD.1","vence":true,"codigoProveedor":"1011810"},{"codigo":"11811","nombre":"MR.POPS EVOL.FEST.12","vence":true,"codigoProveedor":"1011811"},{"codigo":"11814","nombre":"HEL.GELATO BOB 6x250cc.","vence":true,"codigoProveedor":"1011814"},{"codigo":"11827","nombre":"MENTA CHOCOLATE 6X71","vence":true,"codigoProveedor":"1011827"},{"codigo":"11828","nombre":"RELLENOS MIEL 6X675G","vence":true,"codigoProveedor":"1011828"},{"codigo":"11829","nombre":"RELLENO MIEL+MTA 12X","vence":true,"codigoProveedor":"1011829"},{"codigo":"11834","nombre":"MENTA CRISTAL 6X810G","vence":true,"codigoProveedor":"1011834"},{"codigo":"11835","nombre":"FRESH CRISTAL 12 X 4","vence":true,"codigoProveedor":"1011835"},{"codigo":"11857","nombre":"BUTTER TOFFEES LECHE","vence":true,"codigoProveedor":"1011857"},{"codigo":"11858","nombre":"BUTTER TOFFEES CAFE","vence":true,"codigoProveedor":"1011858"},{"codigo":"11860","nombre":"SURTIDO CRISTALES 6x","vence":true,"codigoProveedor":"1011860"},{"codigo":"11878","nombre":"BUTT.TOF.CHOCO.6X822","vence":true,"codigoProveedor":"1011878"},{"codigo":"11880","nombre":"M. PLUS VITAM.LINON","vence":true,"codigoProveedor":"1011880"},{"codigo":"11883","nombre":"BUT.TOFFEES.CHOC.BCO","vence":true,"codigoProveedor":"1011883"},{"codigo":"11884","nombre":"BUT.TOFFEES. AGUILA.","vence":true,"codigoProveedor":"1011884"},{"codigo":"11885","nombre":"BUT.TOFFEES.BONOBON.","vence":true,"codigoProveedor":"1011885"},{"codigo":"11886","nombre":"BUT.TOFFEES.CHOKKO.M","vence":true,"codigoProveedor":"1011886"},{"codigo":"11887","nombre":"BUT.TOFFEES.DCE.LECH","vence":true,"codigoProveedor":"1011887"},{"codigo":"11905","nombre":"BOB BLANCO 12x30x15g","vence":true,"codigoProveedor":"1011905"},{"codigo":"11906","nombre":"BOB REGALO BCO.16x18","vence":true,"codigoProveedor":"1011906"},{"codigo":"11912","nombre":"BOB SURTIDO.24","vence":true,"codigoProveedor":"1011912"},{"codigo":"11913","nombre":"BOB LECHE 12x30x15g.","vence":true,"codigoProveedor":"1011913"},{"codigo":"11915","nombre":"BOB REGALO LECHE 16x","vence":true,"codigoProveedor":"1011915"},{"codigo":"11916","nombre":"BOB BOLSITA LECHE 24","vence":true,"codigoProveedor":"1011916"},{"codigo":"11921","nombre":"BOB REGALO AGUILA 16","vence":true,"codigoProveedor":"1011921"},{"codigo":"11949","nombre":"CHUP.EVOL.P.LENGUA","vence":true,"codigoProveedor":"1011949"},{"codigo":"11956","nombre":"CHOCOLITOS.BCO.AGUIL","vence":true,"codigoProveedor":"1011956"},{"codigo":"12039","nombre":"CELOFAN 50% CACAO","vence":true,"codigoProveedor":"1012039"},{"codigo":"12100","nombre":"CH TL7 ULTRA VERDE","vence":true,"codigoProveedor":"1012100"},{"codigo":"12101","nombre":"CH TL7 ULTRA ROJO","vence":true,"codigoProveedor":"1012101"},{"codigo":"12102","nombre":"CH TL7 ULTRA AZUL","vence":true,"codigoProveedor":"1012102"},{"codigo":"12110","nombre":"MOGUL SANDIAS 6x500g","vence":true,"codigoProveedor":"1012110"},{"codigo":"12128","nombre":"HW MOGUL OJITOS 6","vence":true,"codigoProveedor":"1012128"},{"codigo":"12130","nombre":"MERM DURAZ ARCOR S/A","vence":true,"codigoProveedor":"1012130"},{"codigo":"12131","nombre":"MERM FRUTI ARCOR S/A","vence":true,"codigoProveedor":"1012131"},{"codigo":"12145","nombre":"MANI C/CHOC ROCKLETS","vence":true,"codigoProveedor":"1012145"},{"codigo":"12186","nombre":"HEL. POSTRE TOFI 6ux1400cc","vence":true,"codigoProveedor":"1012186"},{"codigo":"12187","nombre":"HEL. POSTRE  AGUILA 6ux1400cc","vence":true,"codigoProveedor":"1012187"},{"codigo":"12190","nombre":"HEL. POSTRE BON O BON 6ux1400cc","vence":true,"codigoProveedor":"1012190"},{"codigo":"12228","nombre":"BROWNIE AGUILA 12X45","vence":true,"codigoProveedor":"1012228"},{"codigo":"12230","nombre":"TORTA AGUILA 12x450g","vence":true,"codigoProveedor":"1012230"},{"codigo":"12279","nombre":"MASTICABLES CRAZY 10","vence":true,"codigoProveedor":"1012279"},{"codigo":"12347","nombre":"SALSA BARBACOA LC.24","vence":true,"codigoProveedor":"1012347"},{"codigo":"12385","nombre":"CHUP. EXTREME DUO BO","vence":true,"codigoProveedor":"1012385"},{"codigo":"12392","nombre":"MOGUL FRUTILLAS ACID","vence":true,"codigoProveedor":"1012392"},{"codigo":"12393","nombre":"MOGUL OSITOS 6x500G","vence":true,"codigoProveedor":"1012393"},{"codigo":"12394","nombre":"COFLER RIO YOG.FRUTI","vence":true,"codigoProveedor":"1012394"},{"codigo":"12397","nombre":"CHOC YOG/FRUTILL COF","vence":true,"codigoProveedor":"1012397"},{"codigo":"12404","nombre":"GRAFFITI BLANCO 16x1","vence":true,"codigoProveedor":"1012404"},{"codigo":"12450","nombre":"TOSTADA CRIO CLAS.18","vence":true,"codigoProveedor":"1012450"},{"codigo":"12451","nombre":"TOSTADAS CRIO SALVAD","vence":true,"codigoProveedor":"1012451"},{"codigo":"12452","nombre":"TOSTADAS CRIO SIN SA","vence":true,"codigoProveedor":"1012452"},{"codigo":"12453","nombre":"TOSTADAS CRIO DULCES","vence":true,"codigoProveedor":"1012453"},{"codigo":"12454","nombre":"TOSTADAS CRIO LIGHT","vence":true,"codigoProveedor":"1012454"},{"codigo":"12489","nombre":"CROSS PIZZA 60x27g.","vence":true,"codigoProveedor":"1012489"},{"codigo":"12490","nombre":"CROSS PIZZA 32x67g","vence":true,"codigoProveedor":"1012490"},{"codigo":"12491","nombre":"CROSS PIZZA 20x135g","vence":true,"codigoProveedor":"1012491"},{"codigo":"12544","nombre":"ESPECIAS.TOMILLO.LC.","vence":true,"codigoProveedor":"1012544"},{"codigo":"12553","nombre":"GRAFFITI LECHE 16x12","vence":true,"codigoProveedor":"1012553"},{"codigo":"12559","nombre":"SIMPLE DEFENSAS 6X60","vence":true,"codigoProveedor":"1012559"},{"codigo":"12560","nombre":"SIMPLE DEFENSAS 12x2","vence":true,"codigoProveedor":"1012560"},{"codigo":"12567","nombre":"SIMPLE VITALIDAD 14D","vence":true,"codigoProveedor":"1012567"},{"codigo":"12568","nombre":"SIMPLE CALCIO 14 DIA","vence":true,"codigoProveedor":"1012568"},{"codigo":"12569","nombre":"SIMPLE FIBRA 14 DIAS","vence":true,"codigoProveedor":"1012569"},{"codigo":"12576","nombre":"CELOFAN MANI","vence":true,"codigoProveedor":"1012576"},{"codigo":"12604","nombre":"PIZZA.ARCOR.SIN.TACC","vence":true,"codigoProveedor":"1012604"},{"codigo":"12605","nombre":"ÑOQ.PA.ARCOR.SIN.TAC","vence":true,"codigoProveedor":"1012605"},{"codigo":"12607","nombre":"BIZC.VA.ARCOR.SIN.TA","vence":true,"codigoProveedor":"1012607"},{"codigo":"12608","nombre":"BIZC.CH.ARCOR.SIN.TA","vence":true,"codigoProveedor":"1012608"},{"codigo":"12625","nombre":"CERE. MIX YOG/FRU.LI","vence":true,"codigoProveedor":"1012625"},{"codigo":"12626","nombre":"CEREAL MIX YOG/FRUTI","vence":true,"codigoProveedor":"1012626"},{"codigo":"12631","nombre":"PRESTO ESPINACA CREM","vence":true,"codigoProveedor":"1012631"},{"codigo":"12632","nombre":"PRESTO PANCETA Y QUE","vence":true,"codigoProveedor":"1012632"},{"codigo":"12693","nombre":"MERM NARJ S/AZ AGR A","vence":true,"codigoProveedor":"1012693"},{"codigo":"12694","nombre":"HW CAR.LOTSA FIZZ B.","vence":true,"codigoProveedor":"1012694"},{"codigo":"12698","nombre":"DULCE MEMBRILL LC LA","vence":true,"codigoProveedor":"1012698"},{"codigo":"12699","nombre":"DULCE BATATA LC LATA","vence":true,"codigoProveedor":"1012699"},{"codigo":"12710","nombre":"HEL. MOGUL EXTREME 30x50g.","vence":true,"codigoProveedor":"1012710"},{"codigo":"12753","nombre":"AZUCAR COM T A 10X1K","vence":true,"codigoProveedor":"1012753"},{"codigo":"12754","nombre":"AZUCAR MASCABO 14X50","vence":true,"codigoProveedor":"1012754"},{"codigo":"12794","nombre":"GALLETA COFLER 30X12","vence":true,"codigoProveedor":"1012794"},{"codigo":"12852","nombre":"CARAMELO MINI CHERR","vence":true,"codigoProveedor":"1012852"},{"codigo":"12869","nombre":"BAR PLANT PROT RAPTO","vence":true,"codigoProveedor":"1012869"},{"codigo":"12882","nombre":"B.MOGUL JELLY BUTTON","vence":true,"codigoProveedor":"1012882"},{"codigo":"12897","nombre":"COFLER LECHE 36x140g","vence":true,"codigoProveedor":"1012897"},{"codigo":"12898","nombre":"COFLER CHOCOLINAS 36","vence":true,"codigoProveedor":"1012898"},{"codigo":"12899","nombre":"COFLER ALMENDRA 36","vence":true,"codigoProveedor":"1012899"},{"codigo":"12901","nombre":"AGUILA TAZA NEGRO 4x","vence":true,"codigoProveedor":"1012901"},{"codigo":"12902","nombre":"CHO EXTRAF.60% CACAO","vence":true,"codigoProveedor":"1012902"},{"codigo":"12903","nombre":"TABL AGUILA 70%CACAO","vence":true,"codigoProveedor":"1012903"},{"codigo":"12904","nombre":"MANI BAÑADO ARCOR 12","vence":true,"codigoProveedor":"1012904"},{"codigo":"12907","nombre":"BARRA ROCKLETS 6X20X","vence":true,"codigoProveedor":"1012907"},{"codigo":"12921","nombre":"COFL.AIR RELL BOB","vence":true,"codigoProveedor":"1012921"},{"codigo":"12927","nombre":"MINI PURE TOM. ARCOR","vence":true,"codigoProveedor":"1012927"},{"codigo":"12963","nombre":"CROSS ORIGINAL 32x67","vence":true,"codigoProveedor":"1012963"},{"codigo":"12964","nombre":"CROSS ORIGINAL 20x13","vence":true,"codigoProveedor":"1012964"},{"codigo":"12972","nombre":"CRIOLLITAS ARROZ 24x","vence":true,"codigoProveedor":"1012972"},{"codigo":"12976","nombre":"ALF.MINI BOB 16x117g","vence":true,"codigoProveedor":"1012976"},{"codigo":"12988","nombre":"EXTRACTO SIMPLE TOMA","vence":true,"codigoProveedor":"1012988"},{"codigo":"12989","nombre":"MERM FRUTILLA LC SEL","vence":true,"codigoProveedor":"1012989"},{"codigo":"12990","nombre":"MERM DURAZNO LC SELE","vence":true,"codigoProveedor":"1012990"},{"codigo":"12991","nombre":"MERM FRUT/ROJOS LC S","vence":true,"codigoProveedor":"1012991"},{"codigo":"12996","nombre":"ENS.ATUN.AC/ROJA LC.","vence":true,"codigoProveedor":"1012996"},{"codigo":"13000","nombre":"SALS.ROSA.ARCOR.24X3","vence":true,"codigoProveedor":"1013000"},{"codigo":"13001","nombre":"SALS.BOLOGNESA.ARCOR","vence":true,"codigoProveedor":"1013001"},{"codigo":"13013","nombre":"MINI COFLER LECHE 16","vence":true,"codigoProveedor":"1013013"},{"codigo":"13017","nombre":"COFLER BLOCK GRANDE","vence":true,"codigoProveedor":"1013017"},{"codigo":"13020","nombre":"HEL. 3 CREMAS FRUT/AME/DDL 8x1kg.","vence":true,"codigoProveedor":"1013020"},{"codigo":"13023","nombre":"MOGUL OSO EXTREME 12","vence":true,"codigoProveedor":"1013023"},{"codigo":"13024","nombre":"MOGUL SANDIA EXTREME","vence":true,"codigoProveedor":"1013024"},{"codigo":"13038","nombre":"JG.PV. BC MULTIFRUTA","vence":true,"codigoProveedor":"1013038"},{"codigo":"13056","nombre":"BOMBONCOFLER BLOCK20","vence":true,"codigoProveedor":"1013056"},{"codigo":"13068","nombre":"CHOCOL. LECHE  ARC","vence":true,"codigoProveedor":"1013068"},{"codigo":"13069","nombre":"CHOCOLATE BCO.ARCOR","vence":true,"codigoProveedor":"1013069"},{"codigo":"13070","nombre":"SIMPLE COLAGENO 6x60","vence":true,"codigoProveedor":"1013070"},{"codigo":"13071","nombre":"SIMPLE COLAGENO 12x2","vence":true,"codigoProveedor":"1013071"},{"codigo":"13072","nombre":"HEL. PALETA ARCOR CREM AMERI 20x80cc","vence":true,"codigoProveedor":"1013072"},{"codigo":"13073","nombre":"HEL. PALETA ARCOR DDL 20x80cc","vence":true,"codigoProveedor":"1013073"},{"codigo":"13099","nombre":"B.MOG CONITOS16x220","vence":true,"codigoProveedor":"1013099"},{"codigo":"13109","nombre":"PURE.TOMATE ARCOR 1L","vence":true,"codigoProveedor":"1013109"},{"codigo":"13110","nombre":"CARAMELO BC SURTIDO","vence":true,"codigoProveedor":"1013110"},{"codigo":"13121","nombre":"MORAS MOGUL 12X10X50","vence":true,"codigoProveedor":"1013121"},{"codigo":"13133","nombre":"TOM.ENT.LC.A/F 24x40","vence":true,"codigoProveedor":"1013133"},{"codigo":"13135","nombre":"ATUN.ACEITE.24X170G","vence":true,"codigoProveedor":"1013135"},{"codigo":"13136","nombre":"ATUN.NATURAL.24X170G","vence":true,"codigoProveedor":"1013136"},{"codigo":"13137","nombre":"SURT.CHOCOLATES ARCO","vence":true,"codigoProveedor":"1013137"},{"codigo":"13138","nombre":"SURTIDO SELECCIÓN 24","vence":true,"codigoProveedor":"1013138"},{"codigo":"13140","nombre":"MERME. DURAZNO LC","vence":true,"codigoProveedor":"1013140"},{"codigo":"13141","nombre":"MERME. FRUTILLA LC","vence":true,"codigoProveedor":"1013141"},{"codigo":"13142","nombre":"MERME. CIRUELA LC +F","vence":true,"codigoProveedor":"1013142"},{"codigo":"13143","nombre":"MERME. NARANJA LC","vence":true,"codigoProveedor":"1013143"},{"codigo":"13144","nombre":"MERME. DAMASCO LC","vence":true,"codigoProveedor":"1013144"},{"codigo":"13146","nombre":"MERME. ARANDANO LC","vence":true,"codigoProveedor":"1013146"},{"codigo":"13150","nombre":"JALEA MEMBRILLO LC","vence":true,"codigoProveedor":"1013150"},{"codigo":"13151","nombre":"MERM. DURAZNO BC +F","vence":true,"codigoProveedor":"1013151"},{"codigo":"13152","nombre":"MERM. DAMASCO BC +F","vence":true,"codigoProveedor":"1013152"},{"codigo":"13153","nombre":"MERM. FRUTILLA BC +F","vence":true,"codigoProveedor":"1013153"},{"codigo":"13154","nombre":"MERM. CIRUELA BC +F","vence":true,"codigoProveedor":"1013154"},{"codigo":"13155","nombre":"MERM. NARANJA BC +F","vence":true,"codigoProveedor":"1013155"},{"codigo":"13156","nombre":"MERM. ARANDANO BC +F","vence":true,"codigoProveedor":"1013156"},{"codigo":"13159","nombre":"MERM. FRAMBUESA BC +","vence":true,"codigoProveedor":"1013159"},{"codigo":"13161","nombre":"JALEA MEMBRILLO BC +","vence":true,"codigoProveedor":"1013161"},{"codigo":"13174","nombre":"BIZCOCHUELO VAIN.GOD","vence":true,"codigoProveedor":"1013174"},{"codigo":"13175","nombre":"BIZC. MARMOLADO GODE","vence":true,"codigoProveedor":"1013175"},{"codigo":"13176","nombre":"BIZCOCHUELO CHOC.GOD","vence":true,"codigoProveedor":"1013176"},{"codigo":"13177","nombre":"JUG.PVO.BC NARANJA 1","vence":true,"codigoProveedor":"1013177"},{"codigo":"13178","nombre":"JUG.PVO.BC LIMONAD.1","vence":true,"codigoProveedor":"1013178"},{"codigo":"13179","nombre":"JUG.PVO.BC MGO-NARA.","vence":true,"codigoProveedor":"1013179"},{"codigo":"13180","nombre":"JUG.PVO.BC NAR.DULC.","vence":true,"codigoProveedor":"1013180"},{"codigo":"13181","nombre":"JUG.PVO.BC MANZ.ROJA","vence":true,"codigoProveedor":"1013181"},{"codigo":"13182","nombre":"JUG.PVO.BC.NAR.DUR.1","vence":true,"codigoProveedor":"1013182"},{"codigo":"13183","nombre":"JUG.PVO.BC ANANA.16x","vence":true,"codigoProveedor":"1013183"},{"codigo":"13184","nombre":"JG.PVO.BC FRUTI-LIMO","vence":true,"codigoProveedor":"1013184"},{"codigo":"13185","nombre":"JG.PVO.BC POME.RDO.1","vence":true,"codigoProveedor":"1013185"},{"codigo":"13186","nombre":"JG.PVO.BC.POM.AMARI.","vence":true,"codigoProveedor":"1013186"},{"codigo":"13187","nombre":"ARCOA 32 X 180G.","vence":true,"codigoProveedor":"1013187"},{"codigo":"13188","nombre":"ARCOA 20 X 360G.","vence":true,"codigoProveedor":"1013188"},{"codigo":"13189","nombre":"POSTR.VAINILL.GODET.","vence":true,"codigoProveedor":"1013189"},{"codigo":"13190","nombre":"POSTR.DD.LECH.GODET.","vence":true,"codigoProveedor":"1013190"},{"codigo":"13191","nombre":"POSTR.CHOCOL.GODET.6","vence":true,"codigoProveedor":"1013191"},{"codigo":"13192","nombre":"POSTRE.BC.VAINILLA.6","vence":true,"codigoProveedor":"1013192"},{"codigo":"13193","nombre":"POSTRE.BC.LIMON.CREM","vence":true,"codigoProveedor":"1013193"},{"codigo":"13194","nombre":"POSTRE.BC.CHOCOLATE.","vence":true,"codigoProveedor":"1013194"},{"codigo":"13215","nombre":"CABSHA MARROC 48X24X","vence":true,"codigoProveedor":"1013215"},{"codigo":"13216","nombre":"MERM DURAZNO ARCOR","vence":true,"codigoProveedor":"1013216"},{"codigo":"13217","nombre":"MERM DAMASCO ARCOR","vence":true,"codigoProveedor":"1013217"},{"codigo":"13218","nombre":"MERM FRUTILLA ARCOR","vence":true,"codigoProveedor":"1013218"},{"codigo":"13219","nombre":"MERM NARANJA ARCOR","vence":true,"codigoProveedor":"1013219"},{"codigo":"13220","nombre":"MERM CIRUELA ARCOR","vence":true,"codigoProveedor":"1013220"},{"codigo":"13222","nombre":"MER.LIGHT ARC DURAZ","vence":true,"codigoProveedor":"1013222"},{"codigo":"13223","nombre":"MER.LIGHT ARC DAMASC","vence":true,"codigoProveedor":"1013223"},{"codigo":"13224","nombre":"MER.LIGHT ARC CIRUEL","vence":true,"codigoProveedor":"1013224"},{"codigo":"13225","nombre":"MER.LIGHT ARC FRUTI","vence":true,"codigoProveedor":"1013225"},{"codigo":"13226","nombre":"MER.LIGHT ARC NARANJ","vence":true,"codigoProveedor":"1013226"},{"codigo":"13228","nombre":"BIZCOCHUEL.AGUILA.CH","vence":true,"codigoProveedor":"1013228"},{"codigo":"13229","nombre":"BIZCOCHUEL.AGUILA.VA","vence":true,"codigoProveedor":"1013229"},{"codigo":"13230","nombre":"BIZCOCHUEL.AGUILA.MA","vence":true,"codigoProveedor":"1013230"},{"codigo":"13238","nombre":"ARV SEC LC 24X300/19","vence":true,"codigoProveedor":"1013238"},{"codigo":"13239","nombre":"ARV SEC ARC 24X300","vence":true,"codigoProveedor":"1013239"},{"codigo":"13241","nombre":"GRANO CHOCLO ENT 24X","vence":true,"codigoProveedor":"1013241"},{"codigo":"13242","nombre":"CHO ENT ARCOR 24X300","vence":true,"codigoProveedor":"1013242"},{"codigo":"13244","nombre":"LENTEJAS LC 300/195G","vence":true,"codigoProveedor":"1013244"},{"codigo":"13245","nombre":"LENTEJAS ARCOR 24X30","vence":true,"codigoProveedor":"1013245"},{"codigo":"13246","nombre":"GARBANZOS LC 300G/19","vence":true,"codigoProveedor":"1013246"},{"codigo":"13247","nombre":"GARBANZOS ARCOR 24X3","vence":true,"codigoProveedor":"1013247"},{"codigo":"13248","nombre":"POROTOS ALUBIA LC 24","vence":true,"codigoProveedor":"1013248"},{"codigo":"13249","nombre":"POROT ALUB ARCOR 24X","vence":true,"codigoProveedor":"1013249"},{"codigo":"13252","nombre":"JARDINERA LC 24X300G","vence":true,"codigoProveedor":"1013252"},{"codigo":"13253","nombre":"JARDINERA.ARCOR.24X3","vence":true,"codigoProveedor":"1013253"},{"codigo":"13258","nombre":"ROCKLETS  20x500g.","vence":true,"codigoProveedor":"1013258"},{"codigo":"13295","nombre":"HOG. SALVADO10X3X200","vence":true,"codigoProveedor":"1013295"},{"codigo":"13296","nombre":"HOG.SALVADO 30X200G","vence":true,"codigoProveedor":"1013296"},{"codigo":"13310","nombre":"TAB CHOC/DLL COFLER","vence":true,"codigoProveedor":"1013310"},{"codigo":"13311","nombre":"COFLER BLOCK MITI MI","vence":true,"codigoProveedor":"1013311"},{"codigo":"13313","nombre":"SALS.POM.ARCOR.24X34","vence":true,"codigoProveedor":"1013313"},{"codigo":"13314","nombre":"SALSATI POM.LC24X340","vence":true,"codigoProveedor":"1013314"},{"codigo":"13315","nombre":"SALS.PIZZA.ARCOR.24","vence":true,"codigoProveedor":"1013315"},{"codigo":"13316","nombre":"SALSATI PIZ.LC24X340","vence":true,"codigoProveedor":"1013316"},{"codigo":"13317","nombre":"SALSATI FILET.LC24X3","vence":true,"codigoProveedor":"1013317"},{"codigo":"13318","nombre":"SALS.FILETTO.ARCOR.2","vence":true,"codigoProveedor":"1013318"},{"codigo":"13323","nombre":"MANA RELL CHO/VAI36X","vence":true,"codigoProveedor":"1013323"},{"codigo":"13324","nombre":"MANA RELL VAI/CHO36X","vence":true,"codigoProveedor":"1013324"},{"codigo":"13325","nombre":"MANA LIM/LIM 36X152G","vence":true,"codigoProveedor":"1013325"},{"codigo":"13326","nombre":"MANA RELL VAI/FRU36X","vence":true,"codigoProveedor":"1013326"},{"codigo":"13331","nombre":"BÑO REP AGU LECHE 8x","vence":true,"codigoProveedor":"1013331"},{"codigo":"13332","nombre":"BÑO REP AG SEMIAM 8x","vence":true,"codigoProveedor":"1013332"},{"codigo":"13333","nombre":"BÑO REP AGU BLANC 8x","vence":true,"codigoProveedor":"1013333"},{"codigo":"13334","nombre":"RELLENO UNT COFL BLO","vence":true,"codigoProveedor":"1013334"},{"codigo":"13335","nombre":"HUEVO SUP ROCKLET FP","vence":true,"codigoProveedor":"1013335"},{"codigo":"13337","nombre":"BARRA COFL.CHOCOLI.6","vence":true,"codigoProveedor":"1013337"},{"codigo":"13338","nombre":"BARRA COFL COCO 6x20","vence":true,"codigoProveedor":"1013338"},{"codigo":"13339","nombre":"BARRA COFL MANI 6X20","vence":true,"codigoProveedor":"1013339"},{"codigo":"13342","nombre":"OBLEA ARCOR 8x20x20g","vence":true,"codigoProveedor":"1013342"},{"codigo":"13343","nombre":"BARR.SIMPLE CTRO CHO","vence":true,"codigoProveedor":"1013343"},{"codigo":"13344","nombre":"BARR.SIMPLE.CTRO LIM","vence":true,"codigoProveedor":"1013344"},{"codigo":"13345","nombre":"TABLETA ARCOR MILK 2","vence":true,"codigoProveedor":"1013345"},{"codigo":"13346","nombre":"ARCOR MILK AGRUP X4","vence":true,"codigoProveedor":"1013346"},{"codigo":"13347","nombre":"SONRISAS FRAMB.AGRUP","vence":true,"codigoProveedor":"1013347"},{"codigo":"13348","nombre":"SONRISAS FRAMB36X108","vence":true,"codigoProveedor":"1013348"},{"codigo":"13357","nombre":"ALF. MINITORT BLANCA","vence":true,"codigoProveedor":"1013357"},{"codigo":"13358","nombre":"ALF. MINITORTA CLASI","vence":true,"codigoProveedor":"1013358"},{"codigo":"13359","nombre":"ALF. MINITORTA BRO 2","vence":true,"codigoProveedor":"1013359"},{"codigo":"13360","nombre":"ALF. MINITORTA COC 2","vence":true,"codigoProveedor":"1013360"},{"codigo":"13364","nombre":"CEREAL MIX FRUT/CHO","vence":true,"codigoProveedor":"1013364"},{"codigo":"13384","nombre":"SALADIX CHIPS FUEGO","vence":true,"codigoProveedor":"1013384"},{"codigo":"13392","nombre":"TOST.CRIO ARROZ S.SA","vence":true,"codigoProveedor":"1013392"},{"codigo":"13393","nombre":"TOPLINE 7 TURBO MINT","vence":true,"codigoProveedor":"1013393"},{"codigo":"13395","nombre":"MAIZ BCO PREC AREPA","vence":true,"codigoProveedor":"1013395"},{"codigo":"13402","nombre":"MOGUL CONITOS YOGUS","vence":true,"codigoProveedor":"1013402"},{"codigo":"13409","nombre":"BUT.TOFFEES AVELLANA","vence":true,"codigoProveedor":"1013409"},{"codigo":"13430","nombre":"HUEVO ARCOR MILK 8x1","vence":true,"codigoProveedor":"1013430"},{"codigo":"13432","nombre":"RELLEN UNTAB. BOB 24","vence":true,"codigoProveedor":"1013432"},{"codigo":"13433","nombre":"RELLEN UNTAB. 3EN1 2","vence":true,"codigoProveedor":"1013433"},{"codigo":"13434","nombre":"RELL UNTAB AGU NUT 2","vence":true,"codigoProveedor":"1013434"},{"codigo":"13435","nombre":"BAÑO REPOST ROSA 8x6","vence":true,"codigoProveedor":"1013435"},{"codigo":"13436","nombre":"BAÑO REP. CELESTE 8x","vence":true,"codigoProveedor":"1013436"},{"codigo":"13444","nombre":"SALSATI ITA.LC24X340","vence":true,"codigoProveedor":"1013444"},{"codigo":"13449","nombre":"SAL.PORT.ARCOR.24X34","vence":true,"codigoProveedor":"1013449"},{"codigo":"13450","nombre":"SAL.ITA.ARCOR.24X340","vence":true,"codigoProveedor":"1013450"},{"codigo":"13451","nombre":"SAL.TUCO.ARCOR.24X34","vence":true,"codigoProveedor":"1013451"},{"codigo":"13453","nombre":"ESPECIA.ROMERO.LC.4X","vence":true,"codigoProveedor":"1013453"},{"codigo":"13469","nombre":"SPAGHETTI LC 20X500G","vence":true,"codigoProveedor":"1013469"},{"codigo":"13470","nombre":"TALLARIN LC 20X500G","vence":true,"codigoProveedor":"1013470"},{"codigo":"13472","nombre":"TIRABUZON LC 15X500","vence":true,"codigoProveedor":"1013472"},{"codigo":"13473","nombre":"CODITO LC 15X500","vence":true,"codigoProveedor":"1013473"},{"codigo":"13475","nombre":"PENNE LC 15X500G","vence":true,"codigoProveedor":"1013475"},{"codigo":"13524","nombre":"HEL LIMON/BLUEBE. MOGUL 16x50g.","vence":true,"codigoProveedor":"1013524"},{"codigo":"13525","nombre":"HEL.GELATO AGUILA CHOC/AMA.6x250g.","vence":true,"codigoProveedor":"1013525"},{"codigo":"13526","nombre":"HEL.KOPA FRUTILL/AME 18x90g.","vence":true,"codigoProveedor":"1013526"},{"codigo":"13528","nombre":"HEL.KOPA DDL/AME 18x90G.","vence":true,"codigoProveedor":"1013528"},{"codigo":"13530","nombre":"HEL.POSTRE COFLER BLOCK 6x500g.","vence":true,"codigoProveedor":"1013530"},{"codigo":"13534","nombre":"HEL.GELATO COFLER BLOCK 6x250g.","vence":true,"codigoProveedor":"1013534"},{"codigo":"13538","nombre":"TORTA HELADA AGUILA 6x1.1kg.","vence":true,"codigoProveedor":"1013538"},{"codigo":"13543","nombre":"MAYO.GIRASO.8X1000g.","vence":true,"codigoProveedor":"1013543"},{"codigo":"13545","nombre":"MAYO.GIRAS.12X500g.","vence":true,"codigoProveedor":"1013545"},{"codigo":"13546","nombre":"MAYO.GIRAS.12X250g.","vence":true,"codigoProveedor":"1013546"},{"codigo":"13574","nombre":"GALL.CM.AVE/PAS.NVA.","vence":true,"codigoProveedor":"1013574"},{"codigo":"13575","nombre":"GALL.CM.SEM/CHIP NVA","vence":true,"codigoProveedor":"1013575"},{"codigo":"13576","nombre":"GALL.CM.FRU/CHIA NVA","vence":true,"codigoProveedor":"1013576"},{"codigo":"13589","nombre":"PEPAS ARCOR 36X183G","vence":true,"codigoProveedor":"1013589"},{"codigo":"13606","nombre":"HOGAREÑAS 7 SEMILLAS","vence":true,"codigoProveedor":"1013606"},{"codigo":"13607","nombre":"HOGAREÑAS 7 SEMI. x3","vence":true,"codigoProveedor":"1013607"},{"codigo":"13608","nombre":"HOGAREÑAS SESAMO 36x","vence":true,"codigoProveedor":"1013608"},{"codigo":"13609","nombre":"HOGAREÑAS MIX CEREAL","vence":true,"codigoProveedor":"1013609"},{"codigo":"13610","nombre":"HOGAREÑAS MIX CERE 3","vence":true,"codigoProveedor":"1013610"},{"codigo":"13613","nombre":"HW.MOGUL OJITOS 12x1","vence":true,"codigoProveedor":"1013613"},{"codigo":"13621","nombre":"CER.BAGLEY AVENA C 3","vence":true,"codigoProveedor":"1013621"},{"codigo":"13622","nombre":"CER.BAGLEY ARROZ C 3","vence":true,"codigoProveedor":"1013622"},{"codigo":"13623","nombre":"GALL. BAGLEY MAIZ 30","vence":true,"codigoProveedor":"1013623"},{"codigo":"13624","nombre":"CER.BAGLEY SALVADO C","vence":true,"codigoProveedor":"1013624"},{"codigo":"13625","nombre":"CER.BAGLEY SALVAD.C","vence":true,"codigoProveedor":"1013625"},{"codigo":"13626","nombre":"GALL.BAGLEY SALV.S/S","vence":true,"codigoProveedor":"1013626"},{"codigo":"13648","nombre":"BOCADITO CHOCOMANI 1","vence":true,"codigoProveedor":"1013648"},{"codigo":"13650","nombre":"LA VACA LECHERA 12X5","vence":true,"codigoProveedor":"1013650"},{"codigo":"13654","nombre":"ESPECIAS.AJI.MOLID.L","vence":true,"codigoProveedor":"1013654"},{"codigo":"13655","nombre":"ESPECIAS.OREGANO.LC.","vence":true,"codigoProveedor":"1013655"},{"codigo":"13656","nombre":"ESPECIAS.PIMENTON.LC","vence":true,"codigoProveedor":"1013656"},{"codigo":"13657","nombre":"ESP.PIMIEN.NEG.GRA.L","vence":true,"codigoProveedor":"1013657"},{"codigo":"13658","nombre":"ESP.PIMIEN.NEG.MOL.L","vence":true,"codigoProveedor":"1013658"},{"codigo":"13659","nombre":"ESPECIAS.NUEZ.MOS.LC","vence":true,"codigoProveedor":"1013659"},{"codigo":"13660","nombre":"ESPECIAS.PROVENZAL.L","vence":true,"codigoProveedor":"1013660"},{"codigo":"13661","nombre":"ESPECIAS.OREGANO.LC.","vence":true,"codigoProveedor":"1013661"},{"codigo":"13662","nombre":"ESPECIAS.COMINO.LC.4","vence":true,"codigoProveedor":"1013662"},{"codigo":"13663","nombre":"ESP.ADOBO.P/CARNE.4X","vence":true,"codigoProveedor":"1013663"},{"codigo":"13664","nombre":"CONDIMENTO.P/ARROZ.L","vence":true,"codigoProveedor":"1013664"},{"codigo":"13665","nombre":"ESP.PIMIEN.BCA.GRA.L","vence":true,"codigoProveedor":"1013665"},{"codigo":"13666","nombre":"ESP.PIMIEN.BCA.MOLID","vence":true,"codigoProveedor":"1013666"},{"codigo":"13667","nombre":"ESPECIA CHIMICHURRI","vence":true,"codigoProveedor":"1013667"},{"codigo":"13668","nombre":"ESPECIAS.AJO.GRAN.LC","vence":true,"codigoProveedor":"1013668"},{"codigo":"13669","nombre":"ESPECIAS.PIMENTON.LC","vence":true,"codigoProveedor":"1013669"},{"codigo":"13670","nombre":"ESPECIAS.AJI.MOLID.L","vence":true,"codigoProveedor":"1013670"},{"codigo":"13673","nombre":"ESPECIAS.PROVENZAL.L","vence":true,"codigoProveedor":"1013673"},{"codigo":"13675","nombre":"ESP.CONDI.PIZZA.DIS.","vence":true,"codigoProveedor":"1013675"},{"codigo":"13686","nombre":"POSTRE.BC.DULC.D.LEC","vence":true,"codigoProveedor":"1013686"},{"codigo":"13691","nombre":"CEREALES BAG AVENA 1","vence":true,"codigoProveedor":"1013691"},{"codigo":"13709","nombre":"CH.BCO C/MANI C.BLOC","vence":true,"codigoProveedor":"1013709"},{"codigo":"13710","nombre":"TOPLINE7 ULTRA DOBLE","vence":true,"codigoProveedor":"1013710"},{"codigo":"13711","nombre":"COMPR. MPLUS COOL MI","vence":true,"codigoProveedor":"1013711"},{"codigo":"13712","nombre":"COMPR. MPLUS MIX BER","vence":true,"codigoProveedor":"1013712"},{"codigo":"13748","nombre":"MOGUL EXTREME ROCKS","vence":true,"codigoProveedor":"1013748"},{"codigo":"13751","nombre":"MOGUL DIENTES 12X10X","vence":true,"codigoProveedor":"1013751"},{"codigo":"13776","nombre":"TOST.CRIO ARROZ DULC","vence":true,"codigoProveedor":"1013776"},{"codigo":"13781","nombre":"MANA CON LECHE 36X13","vence":true,"codigoProveedor":"1013781"},{"codigo":"13782","nombre":"MANA SABOR LIMON 36X","vence":true,"codigoProveedor":"1013782"},{"codigo":"13783","nombre":"MANA SABOR VAINILLA","vence":true,"codigoProveedor":"1013783"},{"codigo":"13784","nombre":"MANA SABOR VAINILLA","vence":true,"codigoProveedor":"1013784"},{"codigo":"13785","nombre":"MISTER POPS YOGUS 12","vence":true,"codigoProveedor":"1013785"},{"codigo":"13787","nombre":"MAYO.GIRAS.20X125g","vence":true,"codigoProveedor":"1013787"},{"codigo":"13791","nombre":"MANA CHOCOLATADA 36X","vence":true,"codigoProveedor":"1013791"},{"codigo":"13796","nombre":"BROW.ARC.S.TACC.ARCO","vence":true,"codigoProveedor":"1013796"},{"codigo":"13797","nombre":"CAR. M.PLUS 2 DDL 12","vence":true,"codigoProveedor":"1013797"},{"codigo":"13798","nombre":"COOKIES.AGUILA.C.CHI","vence":true,"codigoProveedor":"1013798"},{"codigo":"13799","nombre":"WHEY PROTEIN VAINILL","vence":true,"codigoProveedor":"1013799"},{"codigo":"13800","nombre":"WHEY PROTEIN CHOCOLA","vence":true,"codigoProveedor":"1013800"},{"codigo":"13802","nombre":"SACIETY PLUS VAINILL","vence":true,"codigoProveedor":"1013802"},{"codigo":"13803","nombre":"SACIETY PLUS CHOCOLA","vence":true,"codigoProveedor":"1013803"},{"codigo":"13804","nombre":"CREATINA NARANJA 8X1","vence":true,"codigoProveedor":"1013804"},{"codigo":"13830","nombre":"HEL.POSTRE CHOCOTORTA 6u.x637g.(1400cc)","vence":true,"codigoProveedor":"1013830"},{"codigo":"13854","nombre":"POTE TLINE7 TURB.MIN","vence":true,"codigoProveedor":"1013854"},{"codigo":"13857","nombre":"CABALLA ACEITE/AGUA","vence":true,"codigoProveedor":"1013857"},{"codigo":"13872","nombre":"H. MAIZ PRECOCIDA PP","vence":true,"codigoProveedor":"1013872"},{"codigo":"13873","nombre":"H. MAIZ PRECOCIDA PP","vence":true,"codigoProveedor":"1013873"},{"codigo":"13886","nombre":"PURE.TOMATE.LACAMPA.","vence":true,"codigoProveedor":"1013886"},{"codigo":"13901","nombre":"CRIOLLITAS 12X499 GR","vence":true,"codigoProveedor":"1013901"},{"codigo":"13902","nombre":"BUTTER TOF. RELLENO","vence":true,"codigoProveedor":"1013902"},{"codigo":"13909","nombre":"MERENGADAS FRUTILLA","vence":true,"codigoProveedor":"1013909"},{"codigo":"13947","nombre":"HEL.KOPA  DULC.D.LECHE 18x90g","vence":true,"codigoProveedor":"1013947"},{"codigo":"13949","nombre":"HEL. POSTRE COFLER 3 PLACERES 6x500g.","vence":true,"codigoProveedor":"1013949"},{"codigo":"13956","nombre":"MOGUL BA?ADOS 24X80G","vence":true,"codigoProveedor":"1013956"},{"codigo":"13959","nombre":"HEL. GELATO ROCKLETS  6x250g.","vence":true,"codigoProveedor":"1013959"},{"codigo":"13960","nombre":"HEL. PALETA ARCOR MILK 20x52g.","vence":true,"codigoProveedor":"1013960"},{"codigo":"13965","nombre":"MERENGADAS FRUTILLA","vence":true,"codigoProveedor":"1013965"},{"codigo":"13966","nombre":"HEL.CORAZON  BOB BLANCO 16x60g.","vence":true,"codigoProveedor":"1013966"},{"codigo":"13977","nombre":"MELITAS 32X159G","vence":true,"codigoProveedor":"1013977"},{"codigo":"13989","nombre":"FORMIS NVA VAI/FRU.6","vence":true,"codigoProveedor":"1013989"},{"codigo":"13990","nombre":"FORMIS NVA VAI/CHO.6","vence":true,"codigoProveedor":"1013990"},{"codigo":"13991","nombre":"FORMIS NVA CHO/DDL.6","vence":true,"codigoProveedor":"1013991"},{"codigo":"13992","nombre":"FORMIS NVA VAI/FRU 3","vence":true,"codigoProveedor":"1013992"},{"codigo":"13993","nombre":"FORMIS NVA VAI/CHO 3","vence":true,"codigoProveedor":"1013993"},{"codigo":"13996","nombre":"FORMIS NVA CHO/DDL 3","vence":true,"codigoProveedor":"1013996"},{"codigo":"13997","nombre":"FORMIS BLACK 3","vence":true,"codigoProveedor":"1013997"},{"codigo":"14008","nombre":"HEL. BARRITA AGUILA 24ux34g.","vence":true,"codigoProveedor":"1014008"},{"codigo":"14043","nombre":"TUBI.MOGUL EXT.FRUTI","vence":true,"codigoProveedor":"1014043"},{"codigo":"14044","nombre":"TUBI.MOGUL EXT.FRUTI","vence":true,"codigoProveedor":"1014044"},{"codigo":"14047","nombre":"LADRILLO BLUEB 6X500","vence":true,"codigoProveedor":"1014047"},{"codigo":"14048","nombre":"TWIST MAX ANANA 6X24","vence":true,"codigoProveedor":"1014048"},{"codigo":"14049","nombre":"TUB.MAX MOGUL EXT.TU","vence":true,"codigoProveedor":"1014049"},{"codigo":"14081","nombre":"HEL. CORAZON BOB 16x61g.","vence":true,"codigoProveedor":"1014081"},{"codigo":"14082","nombre":"CAR.SIMP.VITAC.D.LEC","vence":true,"codigoProveedor":"1014082"},{"codigo":"14091","nombre":"CM SNACKS CER. ORIG.","vence":true,"codigoProveedor":"1014091"},{"codigo":"14092","nombre":"CM SNACKS CER. C/CAC","vence":true,"codigoProveedor":"1014092"},{"codigo":"14093","nombre":"CM FRUTILLA 36X150G","vence":true,"codigoProveedor":"1014093"},{"codigo":"14094","nombre":"CM CON CACAO 36X150G","vence":true,"codigoProveedor":"1014094"},{"codigo":"14117","nombre":"ALFAJOR BYN SIMP.NEG","vence":true,"codigoProveedor":"1014117"},{"codigo":"14118","nombre":"ALFAJOR BYN SIMP.BCO","vence":true,"codigoProveedor":"1014118"},{"codigo":"14125","nombre":"SALAD HORNEA FUEGO 4","vence":true,"codigoProveedor":"1014125"},{"codigo":"14127","nombre":"SALADIX STICKS PICAN","vence":true,"codigoProveedor":"1014127"},{"codigo":"14128","nombre":"SALADIX CROSS FUEGO","vence":true,"codigoProveedor":"1014128"},{"codigo":"14152","nombre":"TOM.CUB.AJOYCEB.LC.2","vence":true,"codigoProveedor":"1014152"},{"codigo":"14153","nombre":"TOM.CUB.OREG.LC.24X4","vence":true,"codigoProveedor":"1014153"},{"codigo":"14154","nombre":"MINICOFL LE/ROCK 16X","vence":true,"codigoProveedor":"1014154"},{"codigo":"14155","nombre":"FLIC S MENTA 24X12X1","vence":true,"codigoProveedor":"1014155"},{"codigo":"14156","nombre":"FLIC S T.FTTI. 24X12","vence":true,"codigoProveedor":"1014156"},{"codigo":"14164","nombre":"LADRILLOS MOGUL EXT.","vence":true,"codigoProveedor":"1014164"},{"codigo":"14166","nombre":"TUBI.MOGUL EXT.TUTTI","vence":true,"codigoProveedor":"1014166"},{"codigo":"14167","nombre":"LENGUAS MAX MOGUL EX","vence":true,"codigoProveedor":"1014167"},{"codigo":"14175","nombre":"TABL.60%CA.CREM.COFL","vence":true,"codigoProveedor":"1014175"},{"codigo":"14177","nombre":"TAB.60%CA.NARAN.COFL","vence":true,"codigoProveedor":"1014177"},{"codigo":"14184","nombre":"MOGUL  BEANS 12x10x5","vence":true,"codigoProveedor":"1014184"},{"codigo":"14185","nombre":"MOGUL JELLY BEANS 6X","vence":true,"codigoProveedor":"1014185"},{"codigo":"14192","nombre":"HEL.MOGUL DIENTES 16x60g-65cc","vence":true,"codigoProveedor":"1014192"},{"codigo":"14193","nombre":"MUFFINS CHIPS AGUILA","vence":true,"codigoProveedor":"1014193"},{"codigo":"14196","nombre":"AL NARANJA ARCOR 12X","vence":true,"codigoProveedor":"1014196"},{"codigo":"14198","nombre":"AL MANZANA ARCOR 12X","vence":true,"codigoProveedor":"1014198"},{"codigo":"14202","nombre":"MERM ARANDANO LC SE","vence":true,"codigoProveedor":"1014202"},{"codigo":"14204","nombre":"PLANT PROTEIN VAIN/C","vence":true,"codigoProveedor":"1014204"},{"codigo":"14210","nombre":"HEL.GELATO XL DUO AGUILA GRANIZ.6x500g.","vence":true,"codigoProveedor":"1014210"},{"codigo":"14211","nombre":"HEL.GELATO XL DUO BLOCK MITI-MITI  6x500g.","vence":true,"codigoProveedor":"1014211"},{"codigo":"14212","nombre":"HEL.GELATO XL DUO COFL.BLOCK/D.DL. 6x520g.","vence":true,"codigoProveedor":"1014212"},{"codigo":"14213","nombre":"HEL.GELATO XL DUO BOB/ROCKLETS 6x520g.","vence":true,"codigoProveedor":"1014213"},{"codigo":"14216","nombre":"HEL.GELATO CHOCOTORTA 6x275g.","vence":true,"codigoProveedor":"1014216"},{"codigo":"14218","nombre":"HEL. MOGUL TUBITO 24Ux50g.","vence":true,"codigoProveedor":"1014218"},{"codigo":"14219","nombre":"HEL. CONO COFLER BLOCK 18x85g.","vence":true,"codigoProveedor":"1014219"},{"codigo":"14221","nombre":"HW.MRPOP.MURCIELAPOP","vence":true,"codigoProveedor":"1014221"},{"codigo":"14222","nombre":"HW.MRPOP BLOODYPOPS","vence":true,"codigoProveedor":"1014222"},{"codigo":"14228","nombre":"CEREAL MIX FIBRAS 30","vence":true,"codigoProveedor":"1014228"},{"codigo":"14231","nombre":"HEL.MOGUL SURTIDO 46un.x51g.(51cc)","vence":true,"codigoProveedor":"1014231"},{"codigo":"14233","nombre":"TIRABUZON.ARCOR.MS.1","vence":true,"codigoProveedor":"1014233"},{"codigo":"14234","nombre":"CODITO.ARCOR.MS.15X5","vence":true,"codigoProveedor":"1014234"},{"codigo":"14236","nombre":"MOSTACHOL.ARCOR.MS.1","vence":true,"codigoProveedor":"1014236"},{"codigo":"14248","nombre":"CEREALES FORMIS CHOC","vence":true,"codigoProveedor":"1014248"},{"codigo":"14249","nombre":"CEREALES FORMIS CHOC","vence":true,"codigoProveedor":"1014249"},{"codigo":"14250","nombre":"CEREALES FORMIS FRUT","vence":true,"codigoProveedor":"1014250"},{"codigo":"14251","nombre":"CEREALES FORMIS FRUT","vence":true,"codigoProveedor":"1014251"},{"codigo":"14252","nombre":"CEREALES FORMIS POPC","vence":true,"codigoProveedor":"1014252"},{"codigo":"14253","nombre":"CEREALES FORMIS VAIN","vence":true,"codigoProveedor":"1014253"},{"codigo":"14260","nombre":"HEL. PALITO  BOMBON MULTPACK 18x40g","vence":true,"codigoProveedor":"1014260"},{"codigo":"14261","nombre":"HEL.AGRUP.CHOCOTORTA 12x6x53g.","vence":true,"codigoProveedor":"1014261"},{"codigo":"14262","nombre":"HEL. AGRUP.CORAZON BOB X4 10d.x4ux.61g.","vence":true,"codigoProveedor":"1014262"},{"codigo":"14263","nombre":"HEL. AGRUPADO BLOCK 10x4u.x61g.","vence":true,"codigoProveedor":"1014263"},{"codigo":"14266","nombre":"HEL. MOGUL FRUTAL MULTIPACK 18x40g.","vence":true,"codigoProveedor":"1014266"},{"codigo":"14267","nombre":"HEL.COFLER CHOCOLINAS 16x66g.","vence":true,"codigoProveedor":"1014267"},{"codigo":"14276","nombre":"TRAVIATA BALANCE 16X","vence":true,"codigoProveedor":"1014276"},{"codigo":"14298","nombre":"CHOCOLINAS BLANCO 25","vence":true,"codigoProveedor":"1014298"},{"codigo":"14299","nombre":"CHOCOLINAS NEGRO 25X","vence":true,"codigoProveedor":"1014299"},{"codigo":"14322","nombre":"CHOCOLINAS 40X170G 2","vence":true,"codigoProveedor":"1014322"},{"codigo":"14323","nombre":"CHOCOLINAS 25X250G 2","vence":true,"codigoProveedor":"1014323"},{"codigo":"14324","nombre":"CHOCOLINAS 50X100G 2","vence":true,"codigoProveedor":"1014324"},{"codigo":"14325","nombre":"COQUITAS 40X177G 202","vence":true,"codigoProveedor":"1014325"},{"codigo":"14326","nombre":"COQUITAS 25x260g.","vence":true,"codigoProveedor":"1014326"},{"codigo":"14336","nombre":"DIVERSION 21x400g.","vence":true,"codigoProveedor":"1014336"},{"codigo":"14347","nombre":"AGUILA 80% CACAO 4X1","vence":true,"codigoProveedor":"1014347"},{"codigo":"14348","nombre":"AGUILA NARANJITAS 4X","vence":true,"codigoProveedor":"1014348"},{"codigo":"14349","nombre":"CABSHA AVELLANAS 48X","vence":true,"codigoProveedor":"1014349"},{"codigo":"14351","nombre":"RUMBA 36X110G","vence":true,"codigoProveedor":"1014351"},{"codigo":"14352","nombre":"RUMBA 12X3X110G","vence":true,"codigoProveedor":"1014352"},{"codigo":"14353","nombre":"AMOR 36X110G","vence":true,"codigoProveedor":"1014353"},{"codigo":"14354","nombre":"MELLIZAS 36X110G","vence":true,"codigoProveedor":"1014354"},{"codigo":"14355","nombre":"MELLIZAS AG12X3X110G","vence":true,"codigoProveedor":"1014355"},{"codigo":"14356","nombre":"MIX SDO CARAMELOS 6X","vence":true,"codigoProveedor":"1014356"},{"codigo":"14360","nombre":"SERRANITAS ARCOR 42X","vence":true,"codigoProveedor":"1014360"},{"codigo":"14361","nombre":"SERRANITAS ARCOR 14X","vence":true,"codigoProveedor":"1014361"},{"codigo":"14363","nombre":"ALF.COFLER BLOCK 16X","vence":true,"codigoProveedor":"1014363"},{"codigo":"14364","nombre":"ALFAJOR COFLER MOUSS","vence":true,"codigoProveedor":"1014364"},{"codigo":"14365","nombre":"ALF.COFLER BLOCK 36X","vence":true,"codigoProveedor":"1014365"},{"codigo":"14369","nombre":"COFLER BA?ADA 16X132","vence":true,"codigoProveedor":"1014369"},{"codigo":"14373","nombre":"COOKIES BOB 16X8X13.","vence":true,"codigoProveedor":"1014373"},{"codigo":"14375","nombre":"COFLER COOKIES CHOCO","vence":true,"codigoProveedor":"1014375"},{"codigo":"14377","nombre":"COFLER CHOC RELL. VA","vence":true,"codigoProveedor":"1014377"},{"codigo":"14378","nombre":"COFLER VAI RELL. CHO","vence":true,"codigoProveedor":"1014378"},{"codigo":"14380","nombre":"COFLER RELL. BOB 27X","vence":true,"codigoProveedor":"1014380"},{"codigo":"14392","nombre":"TRAVIATA CRACK REX 1","vence":true,"codigoProveedor":"1014392"},{"codigo":"14393","nombre":"TRAVIATA CRACK REX O","vence":true,"codigoProveedor":"1014393"},{"codigo":"14394","nombre":"TRAVIATA CRAC KESITA","vence":true,"codigoProveedor":"1014394"},{"codigo":"14400","nombre":"COFLER AVELLANA 36X1","vence":true,"codigoProveedor":"1014400"},{"codigo":"14402","nombre":"COFLER 60% ALMENDRAS","vence":true,"codigoProveedor":"1014402"},{"codigo":"14403","nombre":"KESITAS 15X250G","vence":true,"codigoProveedor":"1014403"},{"codigo":"14407","nombre":"TRAVIATA 48X108G","vence":true,"codigoProveedor":"1014407"},{"codigo":"14408","nombre":"TRAVIATA 16X324G","vence":true,"codigoProveedor":"1014408"},{"codigo":"14409","nombre":"TRAVIATA x5unid. 16x","vence":true,"codigoProveedor":"1014409"},{"codigo":"14410","nombre":"RELLEN TARTA CHOCLO","vence":true,"codigoProveedor":"1014410"},{"codigo":"14411","nombre":"RELLEN TART VERDURA","vence":true,"codigoProveedor":"1014411"},{"codigo":"14412","nombre":"REX 15X225G","vence":true,"codigoProveedor":"1014412"},{"codigo":"14418","nombre":"SALSA OLIVA PREMIUM","vence":true,"codigoProveedor":"1014418"},{"codigo":"14419","nombre":"SALSA NAPOL PREMIUM","vence":true,"codigoProveedor":"1014419"},{"codigo":"14420","nombre":"SALSA BASÍLI PREMIUM","vence":true,"codigoProveedor":"1014420"},{"codigo":"14429","nombre":"JG.PV.ARCOR.NARANJA.","vence":true,"codigoProveedor":"1014429"},{"codigo":"14430","nombre":"JG.PV.ARCOR.MANZANA.","vence":true,"codigoProveedor":"1014430"},{"codigo":"14431","nombre":"JG.PV.ARCOR.MULTIFR.","vence":true,"codigoProveedor":"1014431"},{"codigo":"14432","nombre":"JG.PV.ARCOR.NAR.DUR.","vence":true,"codigoProveedor":"1014432"},{"codigo":"14433","nombre":"JG.PV.ARCOR.LIMONAD.","vence":true,"codigoProveedor":"1014433"},{"codigo":"14434","nombre":"JG.PV.ARCOR.ANANA.12","vence":true,"codigoProveedor":"1014434"},{"codigo":"14435","nombre":"JG.PV.ARCOR.NAR.BAN.","vence":true,"codigoProveedor":"1014435"},{"codigo":"14436","nombre":"JG.PV.ARCOR.NAR.DUL.","vence":true,"codigoProveedor":"1014436"},{"codigo":"14437","nombre":"JG.PV.ARCOR.NJA.MAN.","vence":true,"codigoProveedor":"1014437"},{"codigo":"14438","nombre":"JG.PV.ARCOR.FRUTILL.","vence":true,"codigoProveedor":"1014438"},{"codigo":"14439","nombre":"JG.PV.ARCOR.DURAZNO.","vence":true,"codigoProveedor":"1014439"},{"codigo":"14440","nombre":"JG.PV.ARCOR.3FRUTAS.","vence":true,"codigoProveedor":"1014440"},{"codigo":"14441","nombre":"JG.PV.ARCOR.POM.ROS.","vence":true,"codigoProveedor":"1014441"},{"codigo":"14450","nombre":"BARRA COFLER BLOCK 6","vence":true,"codigoProveedor":"1014450"},{"codigo":"14460","nombre":"ATUN.AHUMADO.LC.24X1","vence":true,"codigoProveedor":"1014460"},{"codigo":"14462","nombre":"DEDALITOS.ARCOR.MS.1","vence":true,"codigoProveedor":"1014462"},{"codigo":"14463","nombre":"AVE.MARIA.ARCOR.MS.1","vence":true,"codigoProveedor":"1014463"},{"codigo":"14464","nombre":"ENS.ATUN.VERDE.LC.24","vence":true,"codigoProveedor":"1014464"},{"codigo":"14465","nombre":"ENS.ATUN.ROJA.LC.24X","vence":true,"codigoProveedor":"1014465"},{"codigo":"14466","nombre":"ENS.ATUN.VERDE.LC.24","vence":true,"codigoProveedor":"1014466"},{"codigo":"14471","nombre":"OBLEA ARCOR MILK 8X2","vence":true,"codigoProveedor":"1014471"},{"codigo":"14473","nombre":"COFLER CUPS MANI 20X","vence":true,"codigoProveedor":"1014473"},{"codigo":"14487","nombre":"DISPEN ROCKLETS 8X12","vence":true,"codigoProveedor":"1014487"},{"codigo":"14499","nombre":"CHUP MPOPS TERROR 12","vence":true,"codigoProveedor":"1014499"},{"codigo":"14500","nombre":"CHUP MPOPS ZOMBIE 12","vence":true,"codigoProveedor":"1014500"},{"codigo":"14501","nombre":"CAR. LOTSA FIZZ STDO","vence":true,"codigoProveedor":"1014501"},{"codigo":"14502","nombre":"GALL.CM.AVE/CHIP 25X","vence":true,"codigoProveedor":"1014502"},{"codigo":"14537","nombre":"TALLARIN.ARCOR.MS.20","vence":true,"codigoProveedor":"1014537"},{"codigo":"14538","nombre":"SPAGHETTI.ARCOR.MS.2","vence":true,"codigoProveedor":"1014538"},{"codigo":"14550","nombre":"FLAN.DD.LECH.GODET.6","vence":true,"codigoProveedor":"1014550"},{"codigo":"14551","nombre":"FLAN.VAINILL.GODET.6","vence":true,"codigoProveedor":"1014551"},{"codigo":"14552","nombre":"GEL.FRUTILLA.GODET.6","vence":true,"codigoProveedor":"1014552"},{"codigo":"14553","nombre":"GEL.CEREZA.GODET.6X8","vence":true,"codigoProveedor":"1014553"},{"codigo":"14554","nombre":"GEL.FRAMBUES.GODET.6","vence":true,"codigoProveedor":"1014554"},{"codigo":"14555","nombre":"GEL.DURAZNO.GODET.6X","vence":true,"codigoProveedor":"1014555"},{"codigo":"14558","nombre":"GEL.FRUTILLA.MOGUL.6","vence":true,"codigoProveedor":"1014558"},{"codigo":"14559","nombre":"GEL CEREZA.MOGUL.6X8","vence":true,"codigoProveedor":"1014559"},{"codigo":"14560","nombre":"GEL.MANZANA.MOGUL.6X","vence":true,"codigoProveedor":"1014560"},{"codigo":"14561","nombre":"GEL.UVA.MOGUL.6X8X25","vence":true,"codigoProveedor":"1014561"},{"codigo":"14562","nombre":"GEL.FRUTILL.LIGHT.BC","vence":true,"codigoProveedor":"1014562"},{"codigo":"14563","nombre":"GEL.CEREZA.LIGHT.BC.","vence":true,"codigoProveedor":"1014563"},{"codigo":"14564","nombre":"GEL.DURAZNO.LIGHT.BC","vence":true,"codigoProveedor":"1014564"},{"codigo":"14565","nombre":"GEL.FRAMBUE.LIGHT.BC","vence":true,"codigoProveedor":"1014565"},{"codigo":"14608","nombre":"COFLER RELL AVELLANA","vence":true,"codigoProveedor":"1014608"},{"codigo":"14609","nombre":"TABL CHO LECHE C/ROC","vence":true,"codigoProveedor":"1014609"},{"codigo":"14610","nombre":"TABLETA BON O BON 4X","vence":true,"codigoProveedor":"1014610"},{"codigo":"14611","nombre":"PURE. TOMATE 12X520G","vence":true,"codigoProveedor":"1014611"},{"codigo":"14624","nombre":"HVITO ARC MILK DISPE","vence":true,"codigoProveedor":"1014624"},{"codigo":"14668","nombre":"BARRA CM F.SECOS 6X2","vence":true,"codigoProveedor":"1014668"},{"codigo":"14669","nombre":"BARRA CM P.CHOCO 6X2","vence":true,"codigoProveedor":"1014669"},{"codigo":"14670","nombre":"BOM.BONOBON COCO 16X","vence":true,"codigoProveedor":"1014670"},{"codigo":"14673","nombre":"ROCK PESADILLAS DISP","vence":true,"codigoProveedor":"1014673"},{"codigo":"14675","nombre":"BOM COF CUPS ORIG 20","vence":true,"codigoProveedor":"1014675"},{"codigo":"14676","nombre":"CHOCOLATE TAZA ARCOR","vence":true,"codigoProveedor":"1014676"},{"codigo":"14677","nombre":"MOGUL BANANITAS 12X1","vence":true,"codigoProveedor":"1014677"},{"codigo":"14719","nombre":"MINI CAR BUT.TOF.B&C","vence":true,"codigoProveedor":"1014719"},{"codigo":"14720","nombre":"CAR. BUTTER TOFFEES","vence":true,"codigoProveedor":"1014720"},{"codigo":"14726","nombre":"SALSATI CUBITO+PURE","vence":true,"codigoProveedor":"1014726"},{"codigo":"14727","nombre":"CH CONF TL TURBO MIN","vence":true,"codigoProveedor":"1014727"},{"codigo":"14728","nombre":"COMP M.PLUS BERRIES","vence":true,"codigoProveedor":"1014728"},{"codigo":"14730","nombre":"MOGUL MONSTRUITOS 12","vence":true,"codigoProveedor":"1014730"},{"codigo":"14736","nombre":"CAR B.TOFFEES RELL C","vence":true,"codigoProveedor":"1014736"},{"codigo":"14739","nombre":"TUBITOS MOGUL EXT.FR","vence":true,"codigoProveedor":"1014739"},{"codigo":"14740","nombre":"TUBITOS MOGUL EXT.TU","vence":true,"codigoProveedor":"1014740"},{"codigo":"14744","nombre":"PORTE?ITAS 36X139G","vence":true,"codigoProveedor":"1014744"},{"codigo":"14745","nombre":"CREATINA SIN SABOR","vence":true,"codigoProveedor":"1014745"},{"codigo":"14748","nombre":"MINI TUB MOG EXT FLL","vence":true,"codigoProveedor":"1014748"},{"codigo":"14750","nombre":"MINI TUB MOG EXT TUT","vence":true,"codigoProveedor":"1014750"},{"codigo":"14772","nombre":"SURTIDO BAGLEY 21X40","vence":true,"codigoProveedor":"1014772"},{"codigo":"14774","nombre":"MOGUL JELLY BEANS 12","vence":true,"codigoProveedor":"1014774"},{"codigo":"14775","nombre":"SAL FLAMES EXTRA PIC","vence":true,"codigoProveedor":"1014775"},{"codigo":"14777","nombre":"SALAD.HOR.XTR PICANT","vence":true,"codigoProveedor":"1014777"},{"codigo":"14778","nombre":"BOLS.SALADIX PICANTE","vence":true,"codigoProveedor":"1014778"},{"codigo":"14782","nombre":"HEL.FRAMBUESA CHOCO.LECHE 12x150g.","vence":true,"codigoProveedor":"1014782"},{"codigo":"14783","nombre":"HELADO COFLER DDL 16x63g.","vence":true,"codigoProveedor":"1014783"},{"codigo":"14784","nombre":"HEL.CONO ROCKLETS 18x95g.","vence":true,"codigoProveedor":"1014784"},{"codigo":"14790","nombre":"HEL. BOMBON BOB ESCOCES 12x540g.","vence":true,"codigoProveedor":"1014790"},{"codigo":"14791","nombre":"HEL CONO COF FRUT/AM.14x110g.","vence":true,"codigoProveedor":"1014791"},{"codigo":"14799","nombre":"MOGUL OSO EXTREME 6X","vence":true,"codigoProveedor":"1014799"},{"codigo":"14800","nombre":"MOGUL SANDIA EXTREME","vence":true,"codigoProveedor":"1014800"},{"codigo":"14830","nombre":"CAR. M.PLUS2 FLLA. 1","vence":true,"codigoProveedor":"1014830"},{"codigo":"14872","nombre":"BOMBON DE FRUTA MOGU","vence":true,"codigoProveedor":"1014872"},{"codigo":"14873","nombre":"MOGUL GUSANITO ROCKS","vence":true,"codigoProveedor":"1014873"},{"codigo":"14883","nombre":"HEL.BARRITA AG.AMERICANA  AGRUP 8x6x34g.","vence":true,"codigoProveedor":"1014883"},{"codigo":"14884","nombre":"BOB TRIPLE 21X60G","vence":true,"codigoProveedor":"1014884"},{"codigo":"14885","nombre":"CHOCOLINAS BLANCO 40","vence":true,"codigoProveedor":"1014885"},{"codigo":"14886","nombre":"CHOCOLINAS NEGRO 40X","vence":true,"codigoProveedor":"1014886"},{"codigo":"14887","nombre":"HEL.FRAMBUESA CHOCO.AMAR.12x150g.","vence":true,"codigoProveedor":"1014887"},{"codigo":"14888","nombre":"MOGUL FRUTILLA EXTRE","vence":true,"codigoProveedor":"1014888"},{"codigo":"14891","nombre":"ATUN.DESM.LC.WA.NAT.","vence":true,"codigoProveedor":"1014891"},{"codigo":"14895","nombre":"MERM FRUTOS ROJOS LC","vence":true,"codigoProveedor":"1014895"},{"codigo":"14897","nombre":"MERM FRUTOS ROJOS BC","vence":true,"codigoProveedor":"1014897"},{"codigo":"14898","nombre":"CHOCLO.ENT.ARCOR.24X","vence":true,"codigoProveedor":"1014898"},{"codigo":"14900","nombre":"BATIDO COLAG. LIMONA","vence":true,"codigoProveedor":"1014900"},{"codigo":"14903","nombre":"CAR. B.TOFFEES STDO","vence":true,"codigoProveedor":"1014903"},{"codigo":"14904","nombre":"CAR LOTZA FIZZ PIC 1","vence":true,"codigoProveedor":"1014904"},{"codigo":"14905","nombre":"MERM KIWI PERA LC 12","vence":true,"codigoProveedor":"1014905"},{"codigo":"14979","nombre":"MERM DURAZNO MANGO L","vence":true,"codigoProveedor":"1014979"},{"codigo":"14980","nombre":"MERM FRAMB Y FRUTI L","vence":true,"codigoProveedor":"1014980"},{"codigo":"14983","nombre":"ATUN.DESM.LC.WA.A/A.","vence":true,"codigoProveedor":"1014983"},{"codigo":"14993","nombre":"CHUP MRP STDO CZA&BL","vence":true,"codigoProveedor":"1014993"},{"codigo":"14996","nombre":"RAMEN.ARCOR.SABORPOL","vence":true,"codigoProveedor":"1014996"},{"codigo":"14997","nombre":"RAMEN.ARCOR.SABORCAR","vence":true,"codigoProveedor":"1014997"},{"codigo":"14999","nombre":"GOMAS MOGUL COLA 12X","vence":true,"codigoProveedor":"1014999"},{"codigo":"15001","nombre":"ALF CHOCO CREAMY 21X","vence":true,"codigoProveedor":"1015001"},{"codigo":"15004","nombre":"TURROCKLETS 4X50X25","vence":true,"codigoProveedor":"1015004"},{"codigo":"15006","nombre":"POTE TLINE 7 TUR.PIN","vence":true,"codigoProveedor":"1015006"},{"codigo":"15007","nombre":"ALF. CHOCOTORTA 21X7","vence":true,"codigoProveedor":"1015007"},{"codigo":"15017","nombre":"MOGUL ARA?ITAS RELL.","vence":true,"codigoProveedor":"1015017"},{"codigo":"15019","nombre":"MOGUL OSITO EXT PIC","vence":true,"codigoProveedor":"1015019"},{"codigo":"15021","nombre":"AGUI EXT.70%CACAO 10","vence":true,"codigoProveedor":"1015021"},{"codigo":"15022","nombre":"AGUI 60%C C/NARAN 10","vence":true,"codigoProveedor":"1015022"},{"codigo":"15023","nombre":"RELL.UNT COF MARROC","vence":true,"codigoProveedor":"1015023"},{"codigo":"15024","nombre":"AGUI 60%C C/NARAN 24","vence":true,"codigoProveedor":"1015024"},{"codigo":"15027","nombre":"TRAVIATA CRACK KESIT","vence":true,"codigoProveedor":"1015027"},{"codigo":"15034","nombre":"RAMEN.ARCOR.POLLOPIC","vence":true,"codigoProveedor":"1015034"},{"codigo":"15039","nombre":"BEBIDA NARANJA ARCOR","vence":true,"codigoProveedor":"1015039"},{"codigo":"15040","nombre":"BEBIDA MANZANA ARCOR","vence":true,"codigoProveedor":"1015040"},{"codigo":"15041","nombre":"BEBIDA MULTIFRUT ARC","vence":true,"codigoProveedor":"1015041"},{"codigo":"15042","nombre":"BEBIDA NARANJA ARCOR","vence":true,"codigoProveedor":"1015042"},{"codigo":"15043","nombre":"BEBIDA MANZANA ARCOR","vence":true,"codigoProveedor":"1015043"},{"codigo":"15044","nombre":"BEBIDA MULTIFRUTA AR","vence":true,"codigoProveedor":"1015044"},{"codigo":"15045","nombre":"KETCHUP.AMERICANO.LC","vence":true,"codigoProveedor":"1015045"},{"codigo":"15052","nombre":"CH. TOPLINE STRONG 2","vence":true,"codigoProveedor":"1015052"},{"codigo":"15058","nombre":"TAB ARCOR LECHE MANI","vence":true,"codigoProveedor":"1015058"},{"codigo":"15059","nombre":"TAB ARCOR BLANCO MAN","vence":true,"codigoProveedor":"1015059"},{"codigo":"15060","nombre":"TAB ARCOR MARMOLADO","vence":true,"codigoProveedor":"1015060"},{"codigo":"15061","nombre":"TAB ARCOR 50% CACAO","vence":true,"codigoProveedor":"1015061"},{"codigo":"15063","nombre":"CAR. MAST MOGUL CONF","vence":true,"codigoProveedor":"1015063"},{"codigo":"15064","nombre":"CAR. MAST MOGUL CONF","vence":true,"codigoProveedor":"1015064"},{"codigo":"15065","nombre":"CAR. MOGUL EXT.CONF","vence":true,"codigoProveedor":"1015065"},{"codigo":"15066","nombre":"CAR. MOGUL EXT. CONF","vence":true,"codigoProveedor":"1015066"},{"codigo":"15070","nombre":"ROCKLETS BOLLS CEREA","vence":true,"codigoProveedor":"1015070"},{"codigo":"15074","nombre":"ROCKLETS COOKIE 12X8","vence":true,"codigoProveedor":"1015074"},{"codigo":"15075","nombre":"MOGUL MASTI SPLASH 1","vence":true,"codigoProveedor":"1015075"},{"codigo":"15076","nombre":"MOGUL MASTI SPLASH 3","vence":true,"codigoProveedor":"1015076"},{"codigo":"15089","nombre":"MOGUL MASTI EXT SPLA","vence":true,"codigoProveedor":"1015089"},{"codigo":"15102","nombre":"MINI TUB MOGUL ZOMBI","vence":true,"codigoProveedor":"1015102"},{"codigo":"15103","nombre":"TUB MOGUL EXT ZOMBIE","vence":true,"codigoProveedor":"1015103"},{"codigo":"15106","nombre":"B.MIN.TUB EXT MFRUT2","vence":true,"codigoProveedor":"1015106"},{"codigo":"15109","nombre":"LADR EXTR MIX FRUT 6","vence":true,"codigoProveedor":"1015109"},{"codigo":"15110","nombre":"TWIST MAX MOGUL BLUE","vence":true,"codigoProveedor":"1015110"},{"codigo":"15111","nombre":"MOGUL MASTROLL MZNA","vence":true,"codigoProveedor":"1015111"},{"codigo":"15112","nombre":"MOGUL MASTROLL TUTTI","vence":true,"codigoProveedor":"1015112"},{"codigo":"15113","nombre":"MOGUL MASTI EXT SPLA","vence":true,"codigoProveedor":"1015113"},{"codigo":"15116","nombre":"CHUP. EVO EXPL SAND","vence":true,"codigoProveedor":"1015116"},{"codigo":"15117","nombre":"CHUP EXPLOSIVE FLLA","vence":true,"codigoProveedor":"1015117"},{"codigo":"15118","nombre":"CHUP EVO FLLA/BLUE 1","vence":true,"codigoProveedor":"1015118"},{"codigo":"15119","nombre":"PORTE?ITAS 12X3X139G","vence":true,"codigoProveedor":"1015119"},{"codigo":"15120","nombre":"MOG. PALOTES PIC STD","vence":true,"codigoProveedor":"1015120"},{"codigo":"15122","nombre":"MOG PALOTES MAST STD","vence":true,"codigoProveedor":"1015122"},{"codigo":"15123","nombre":"MOG PALOTES MAST STD","vence":true,"codigoProveedor":"1015123"},{"codigo":"15125","nombre":"MOG. PALOTES EXT STD","vence":true,"codigoProveedor":"1015125"},{"codigo":"15126","nombre":"MOG. PALOTES EXT STD","vence":true,"codigoProveedor":"1015126"},{"codigo":"15127","nombre":"TABLET BOB 2 ALVEOLO","vence":true,"codigoProveedor":"1015127"},{"codigo":"15130","nombre":"TABL. ARCOR CRISPY 8","vence":true,"codigoProveedor":"1015130"},{"codigo":"15133","nombre":"PALOTES UVA&TUTTI 12","vence":true,"codigoProveedor":"1015133"},{"codigo":"15134","nombre":"PALOTES EXT LIM&SAND","vence":true,"codigoProveedor":"1015134"},{"codigo":"15135","nombre":"CHUP MRPOP EVO FRESH","vence":true,"codigoProveedor":"1015135"},{"codigo":"15136","nombre":"HEL.BITES BLOCK 6x180g.","vence":true,"codigoProveedor":"1015136"},{"codigo":"15137","nombre":"HEL. BOMBONCITO BITES DDLECHE 6x180g.","vence":true,"codigoProveedor":"1015137"},{"codigo":"15138","nombre":"HEL.BOMBONCITO BON O BON BITES 6x180g.","vence":true,"codigoProveedor":"1015138"},{"codigo":"15141","nombre":"OBL COF CHOCOLINA MA","vence":true,"codigoProveedor":"1015141"},{"codigo":"15142","nombre":"OBL COF AVELLLANA MA","vence":true,"codigoProveedor":"1015142"},{"codigo":"15143","nombre":"OBLEA COFLER BLOC MA","vence":true,"codigoProveedor":"1015143"},{"codigo":"15145","nombre":"MOGUL JELLY BEAN EXT","vence":true,"codigoProveedor":"1015145"},{"codigo":"15146","nombre":"MOGUL COLA 6X500G","vence":true,"codigoProveedor":"1015146"},{"codigo":"15147","nombre":"ALF. AGUILA DORADO 3","vence":true,"codigoProveedor":"1015147"},{"codigo":"15148","nombre":"MOGUL BITES BAÑADAS","vence":true,"codigoProveedor":"1015148"},{"codigo":"15153","nombre":"VASO AGUILA ANIVER S","vence":true,"codigoProveedor":"1015153"},{"codigo":"15155","nombre":"BOLSA BOMBONES 12X10","vence":true,"codigoProveedor":"1015155"},{"codigo":"15156","nombre":"ROCK MAX MOMIA CAJIT","vence":true,"codigoProveedor":"1015156"},{"codigo":"15162","nombre":"MOGUL MINI GUSANITOS","vence":true,"codigoProveedor":"1015162"},{"codigo":"15169","nombre":"MOGUL OSO EXTREME 46","vence":true,"codigoProveedor":"1015169"},{"codigo":"15170","nombre":"MI MOG MORAS46X80G","vence":true,"codigoProveedor":"1015170"},{"codigo":"15171","nombre":"MI MOG DIENTES46X80G","vence":true,"codigoProveedor":"1015171"},{"codigo":"15174","nombre":"BARRA CEREAL MIX FS","vence":true,"codigoProveedor":"1015174"},{"codigo":"15175","nombre":"BARRA CM FS P.CHO 36","vence":true,"codigoProveedor":"1015175"},{"codigo":"15177","nombre":"AGUI EXT.80%CACAO 10","vence":true,"codigoProveedor":"1015177"},{"codigo":"15178","nombre":"HUESITO PINTALENGUA","vence":true,"codigoProveedor":"1015178"},{"codigo":"15179","nombre":"PALOTE PINTALENGUA 1","vence":true,"codigoProveedor":"1015179"},{"codigo":"15181","nombre":"CAR. MAST FIESTA TER","vence":true,"codigoProveedor":"1015181"},{"codigo":"15182","nombre":"MAST FRUTAL 24X100G","vence":true,"codigoProveedor":"1015182"},{"codigo":"15183","nombre":"CALAVERA MAST FTAL 6","vence":true,"codigoProveedor":"1015183"},{"codigo":"15184","nombre":"CALABAZA MAST FTAL 6","vence":true,"codigoProveedor":"1015184"},{"codigo":"15185","nombre":"CHUP MIX TERRORIFICO","vence":true,"codigoProveedor":"1015185"},{"codigo":"15188","nombre":"PASSATA DE TOMATE LC","vence":true,"codigoProveedor":"1015188"},{"codigo":"15189","nombre":"PASSATA TOMAT SALSAT","vence":true,"codigoProveedor":"1015189"},{"codigo":"15190","nombre":"MANA ACARAMELADA 36X","vence":true,"codigoProveedor":"1015190"},{"codigo":"15191","nombre":"VASO AG ANIV 60%CACA","vence":true,"codigoProveedor":"1015191"},{"codigo":"15199","nombre":"MOGUL JELLY BEANS 12","vence":true,"codigoProveedor":"1015199"},{"codigo":"15201","nombre":"SALADIX JAMON 8X6X40","vence":true,"codigoProveedor":"1015201"},{"codigo":"15202","nombre":"SALADIX PIZZA 8X6X40","vence":true,"codigoProveedor":"1015202"},{"codigo":"15203","nombre":"SALADIX CALABRESA 8X","vence":true,"codigoProveedor":"1015203"},{"codigo":"15205","nombre":"SALADIX DUO 8X6X33G","vence":true,"codigoProveedor":"1015205"},{"codigo":"15207","nombre":"ROCKLETS EXTREME 20G","vence":true,"codigoProveedor":"1015207"},{"codigo":"15208","nombre":"ROCKLETS PICANTE 12X","vence":true,"codigoProveedor":"1015208"},{"codigo":"15209","nombre":"CAR. B.TOFFEES LECHE","vence":true,"codigoProveedor":"1015209"},{"codigo":"15210","nombre":"MINI B.TOFFEES CHOC","vence":true,"codigoProveedor":"1015210"},{"codigo":"15212","nombre":"CAR. MENTA CHOCOLATE","vence":true,"codigoProveedor":"1015212"},{"codigo":"15213","nombre":"CAR. RELLENOS FRUTAL","vence":true,"codigoProveedor":"1015213"},{"codigo":"15214","nombre":"CAR. RELLENOS MIEL 4","vence":true,"codigoProveedor":"1015214"},{"codigo":"15217","nombre":"MINI CAR. MENTA CRIS","vence":true,"codigoProveedor":"1015217"},{"codigo":"15219","nombre":"MINI CAR.GAJITOS SUR","vence":true,"codigoProveedor":"1015219"},{"codigo":"15221","nombre":"MI MOG ANILLOS46X80G","vence":true,"codigoProveedor":"1015221"},{"codigo":"15222","nombre":"MI MOG EUCAL46X80G","vence":true,"codigoProveedor":"1015222"},{"codigo":"15223","nombre":"MI MOG CONITO 46X80G","vence":true,"codigoProveedor":"1015223"},{"codigo":"15224","nombre":"MI MOG JELLY BUT40X8","vence":true,"codigoProveedor":"1015224"},{"codigo":"15236","nombre":"SALSA ARRABIATA SALS","vence":true,"codigoProveedor":"1015236"},{"codigo":"15237","nombre":"SALSA POMODORO SALSA","vence":true,"codigoProveedor":"1015237"},{"codigo":"15250","nombre":"HEL. BARRITA AGUI.AGRUP. DDL 8x6x34g.","vence":true,"codigoProveedor":"1015250"},{"codigo":"15251","nombre":"HEL.BARRITA AG PISTACHO 8x6x40g.","vence":true,"codigoProveedor":"1015251"},{"codigo":"15252","nombre":"HEL. GELATO COFLER FRUTILLA A LA CREMA 6X250G.","vence":true,"codigoProveedor":"1015252"},{"codigo":"15253","nombre":"HEL. PALITO BOMBON CHOCO 24x50g.","vence":true,"codigoProveedor":"1015253"},{"codigo":"15255","nombre":"HEL. POSTRE AGUILA ALMENDRADO 6x675g.","vence":true,"codigoProveedor":"1015255"},{"codigo":"15267","nombre":"CABALLA.AL.NAT.WA.LC","vence":true,"codigoProveedor":"1015267"},{"codigo":"15269","nombre":"LOMO.ATUN.AC.WA.LC.2","vence":true,"codigoProveedor":"1015269"},{"codigo":"15270","nombre":"LOMO.ATUN.NAT.WA.LC.","vence":true,"codigoProveedor":"1015270"},{"codigo":"15271","nombre":"MOGUL MINI GUSANT 12","vence":true,"codigoProveedor":"1015271"},{"codigo":"15273","nombre":"LADR.EXT.FLLA24x100G","vence":true,"codigoProveedor":"1015273"},{"codigo":"15274","nombre":"ALF. BOB TRIPLE BLAN","vence":true,"codigoProveedor":"1015274"},{"codigo":"15278","nombre":"TAB ARCOR LECHE MANI","vence":true,"codigoProveedor":"1015278"},{"codigo":"15279","nombre":"TRAVIATA C.TOQ PORTE","vence":true,"codigoProveedor":"1015279"},{"codigo":"15280","nombre":"CHOCOLINAS TUPPER 6X","vence":true,"codigoProveedor":"1015280"},{"codigo":"15285","nombre":"HEL.SANDWICH HELADO BOB 16x62g,","vence":true,"codigoProveedor":"1015285"},{"codigo":"15286","nombre":"HEL.SANDWICH HELADO CREAMY 16x62g.","vence":true,"codigoProveedor":"1015286"},{"codigo":"15287","nombre":"HEL.SANDWICH HELADO CHOCOTORTA 16x62g.","vence":true,"codigoProveedor":"1015287"},{"codigo":"15288","nombre":"HEL. MINI HELADITOS MOGUL EXTR. 8x300g.","vence":true,"codigoProveedor":"1015288"},{"codigo":"15290","nombre":"CREATINA NARANJA 6X3","vence":true,"codigoProveedor":"1015290"},{"codigo":"15292","nombre":"BOB COOKIE & CREAM 1","vence":true,"codigoProveedor":"1015292"},{"codigo":"15294","nombre":"TRAVIATA C.TOQ PORTE","vence":true,"codigoProveedor":"1015294"},{"codigo":"15310","nombre":"BAR RAPTOR COOK&CR 6","vence":true,"codigoProveedor":"1015310"},{"codigo":"15313","nombre":"BARRA RAPTOR MANI 6X","vence":true,"codigoProveedor":"1015313"},{"codigo":"15314","nombre":"PAPA FR.SAL CRE Y CE","vence":true,"codigoProveedor":"1015314"},{"codigo":"15315","nombre":"PAPA FR.CHEDDAR 30X7","vence":true,"codigoProveedor":"1015315"},{"codigo":"15316","nombre":"PAPA FR.ORIGINAL 30X","vence":true,"codigoProveedor":"1015316"},{"codigo":"15317","nombre":"PAPA FR.ORIGINAL 18X","vence":true,"codigoProveedor":"1015317"},{"codigo":"15319","nombre":"BARRA CM PISTACHO 6X","vence":true,"codigoProveedor":"1015319"},{"codigo":"15320","nombre":"STICKS PICANTE 20X90","vence":true,"codigoProveedor":"1015320"},{"codigo":"15322","nombre":"CHUP MR POP FRUTAL 1","vence":true,"codigoProveedor":"1015322"},{"codigo":"15324","nombre":"SALADIX QUESITOS 20X","vence":true,"codigoProveedor":"1015324"},{"codigo":"15325","nombre":"SALADIX QUESITOS 20X","vence":true,"codigoProveedor":"1015325"},{"codigo":"15326","nombre":"SALADIX QUESITOS 12","vence":true,"codigoProveedor":"1015326"},{"codigo":"15329","nombre":"SALADIX PAPAS ORIGIN","vence":true,"codigoProveedor":"1015329"},{"codigo":"15330","nombre":"SALADIX PAPAS BARBAC","vence":true,"codigoProveedor":"1015330"},{"codigo":"15344","nombre":"FORMIS CHO-DDL 36X90","vence":true,"codigoProveedor":"1015344"},{"codigo":"15345","nombre":"FORMIS BLACK 36X90","vence":true,"codigoProveedor":"1015345"},{"codigo":"15365","nombre":"BOM BOB LECHE 10X15G","vence":true,"codigoProveedor":"1015365"},{"codigo":"15382","nombre":"BARR.AGUILA 70%CACAO","vence":true,"codigoProveedor":"1015382"},{"codigo":"15383","nombre":"AGUI 60%C C/FRAMB 10","vence":true,"codigoProveedor":"1015383"},{"codigo":"15385","nombre":"AGUILA MIX DOYPACK 1","vence":true,"codigoProveedor":"1015385"},{"codigo":"15391","nombre":"MOGUL SANDIA EXTREME","vence":true,"codigoProveedor":"1015391"},{"codigo":"15392","nombre":"BON O BON SUPREME 12","vence":true,"codigoProveedor":"1015392"},{"codigo":"15393","nombre":"BON O BON SUPREME 3X","vence":true,"codigoProveedor":"1015393"},{"codigo":"15402","nombre":"AVE MARIA LA CAMPAGN","vence":true,"codigoProveedor":"1015402"},{"codigo":"15403","nombre":"DEDALITOS LA CAMPAGN","vence":true,"codigoProveedor":"1015403"},{"codigo":"15404","nombre":"CH. TL7 BUBBLE FUN 2","vence":true,"codigoProveedor":"1015404"},{"codigo":"15405","nombre":"CH. TL7 ATOM. STRONG","vence":true,"codigoProveedor":"1015405"},{"codigo":"15406","nombre":"CH. TL7 XPLOS. MINT","vence":true,"codigoProveedor":"1015406"},{"codigo":"15417","nombre":"ROCKLETS MUNDIAL 12X","vence":true,"codigoProveedor":"1015417"},{"codigo":"15421","nombre":"BEBIDA NARANJA BC 12","vence":true,"codigoProveedor":"1015421"},{"codigo":"15422","nombre":"BEBIDA MANZANA BC 12","vence":true,"codigoProveedor":"1015422"},{"codigo":"15423","nombre":"BEBIDA MULTIFRUTA BC","vence":true,"codigoProveedor":"1015423"},{"codigo":"15424","nombre":"BEBIDA NARANJA BC 24","vence":true,"codigoProveedor":"1015424"},{"codigo":"15425","nombre":"BEBIDA MANZANA BC 24","vence":true,"codigoProveedor":"1015425"},{"codigo":"15426","nombre":"BEB MULTIFRUTA BC 24","vence":true,"codigoProveedor":"1015426"},{"codigo":"15431","nombre":"MR POPS EVOL MUNDIAL","vence":true,"codigoProveedor":"1015431"},{"codigo":"15432","nombre":"MR POPS FTAL. MUNDIA","vence":true,"codigoProveedor":"1015432"},{"codigo":"15437","nombre":"TOPLINE EXT. ANANA 2","vence":true,"codigoProveedor":"1015437"},{"codigo":"15438","nombre":"TOPLINE EXT. SANDIA","vence":true,"codigoProveedor":"1015438"},{"codigo":"15439","nombre":"TOPLINE EXT. T.FRUT","vence":true,"codigoProveedor":"1015439"},{"codigo":"15453","nombre":"MOGUL PALOTES MUNDIA","vence":true,"codigoProveedor":"1015453"},{"codigo":"15455","nombre":"MOGUL DUO MUNDIAL 12","vence":true,"codigoProveedor":"1015455"},{"codigo":"15456","nombre":"MOGUL CEREBRO PINTAL","vence":true,"codigoProveedor":"1015456"},{"codigo":"15461","nombre":"LENGUA SANDIA AGRUP.","vence":true,"codigoProveedor":"1015461"},{"codigo":"15478","nombre":"COFLER ESTILO DUBAI","vence":true,"codigoProveedor":"1015478"},{"codigo":"15500","nombre":"PP SABOR VEGETALES X","vence":true,"codigoProveedor":"1015500"},{"codigo":"15502","nombre":"PP SABORIZADA 4 QUES","vence":true,"codigoProveedor":"1015502"},{"codigo":"15503","nombre":"MOGUL GUSANITOS EXTR","vence":true,"codigoProveedor":"1015503"},{"codigo":"15504","nombre":"MOGUL GUSANITOS EXTR","vence":true,"codigoProveedor":"1015504"},{"codigo":"15516","nombre":"JELLY BEANS MUNDIAL","vence":true,"codigoProveedor":"1015516"},{"codigo":"15520","nombre":"CH. TL7 VIOL. CHERRY","vence":true,"codigoProveedor":"1015520"},{"codigo":"15521","nombre":"CH. TL7 SANDIAMANIA","vence":true,"codigoProveedor":"1015521"},{"codigo":"15522","nombre":"CH. TL7 MENTHOL 20X1","vence":true,"codigoProveedor":"1015522"},{"codigo":"15524","nombre":"CH ARCOR LEC MUNDIAL","vence":true,"codigoProveedor":"1015524"},{"codigo":"15539","nombre":"MOGUL EXTREME FLLAS","vence":true,"codigoProveedor":"1015539"},{"codigo":"12133","nombre":"HEL.COFLER CHOCOLINAS 16x63g.","vence":true,"codigoProveedor":"107412133"}];
+
+// ---------- FIREBASE ----------
+const firebaseConfig = {
+  apiKey: "AIzaSyA6COKR6ZFUGbRMmjnqGX2IZn6iPOg5yvs",
+  authDomain: "deposito-jjfsrl.firebaseapp.com",
+  projectId: "deposito-jjfsrl",
+  storageBucket: "deposito-jjfsrl.firebasestorage.app",
+  messagingSenderId: "201941889478",
+  appId: "1:201941889478:web:5e0e011b1df0585e7a42c7",
+  measurementId: "G-JRQJ6BDQ32"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const DATA_COLLECTION = 'deposito_data';
+
+// ---------- STORAGE HELPERS (Firestore) ----------
+async function loadKey(key, fallback){
+  try{
+    const snap = await db.collection(DATA_COLLECTION).doc(key).get();
+    if(snap.exists && snap.data() && typeof snap.data().value === 'string'){
+      return JSON.parse(snap.data().value);
+    }
+    return fallback;
+  }catch(e){
+    console.error('Error cargando "'+key+'" desde Firestore:', e);
+    return fallback;
+  }
+}
+async function saveKey(key, value){
+  try{
+    await db.collection(DATA_COLLECTION).doc(key).set({
+      value: JSON.stringify(value),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    return true;
+  }catch(e){
+    console.error('Error guardando "'+key+'" en Firestore:', e);
+    showToast('No se pudo guardar. Revisá tu conexión.', 'danger');
+    return false;
+  }
+}
+
+// ---------- SINCRONIZACIÓN EN TIEMPO REAL ----------
+const REALTIME_KEYS = ['products', 'movements', 'users', 'despachos'];
+let pendingRemoteRender = false;
+
+function isTypingInField(){
+  const el = document.activeElement;
+  return !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'));
+}
+function safeRerender(){
+  if(isTypingInField()){
+    pendingRemoteRender = true;
+  } else {
+    render();
+  }
+}
+function subscribeRealtime(){
+  REALTIME_KEYS.forEach(key => {
+    db.collection(DATA_COLLECTION).doc(key).onSnapshot(snap => {
+      if(!snap.exists) return;
+      const data = snap.data();
+      if(!data || typeof data.value !== 'string') return;
+      let parsed;
+      try{ parsed = JSON.parse(data.value); }catch(e){ return; }
+      if(JSON.stringify(state[key]) === JSON.stringify(parsed)) return;
+
+      if(key === 'users'){
+        state.users = parsed.map(u => typeof u === 'string'
+          ? { nombre: u, rol: 'operativo', pin: '' }
+          : u
+        );
+      } else {
+        state[key] = parsed;
+      }
+      safeRerender();
+    }, err => {
+      console.error('Error de sincronización ("'+key+'"):', err);
+    });
+  });
+
+  document.addEventListener('focusout', () => {
+    if(pendingRemoteRender){
+      pendingRemoteRender = false;
+      setTimeout(render, 0);
+    }
+  });
+}
+
+// ---------- TAMAÑO DE LETRA (local por teléfono) ----------
+const ZOOM_STEPS = [1, 1.15, 1.3];
+function loadTxtZoom(){
+  try{
+    const raw = localStorage.getItem('txtZoom');
+    if(raw){
+      const val = JSON.parse(raw);
+      if(ZOOM_STEPS.includes(val)) return val;
+    }
+  }catch(e){}
+  return 1;
+}
+function saveTxtZoom(val){
+  try{ localStorage.setItem('txtZoom', JSON.stringify(val)); }catch(e){}
+}
+function applyTxtZoom(){
+  document.documentElement.style.setProperty('--txt-zoom', state.txtZoom);
+}
+function cycleTxtZoom(){
+  const idx = ZOOM_STEPS.indexOf(state.txtZoom);
+  state.txtZoom = ZOOM_STEPS[(idx + 1) % ZOOM_STEPS.length];
+  applyTxtZoom();
+  saveTxtZoom(state.txtZoom);
+  render();
+}
+function renderTxtSizeBtn(dark){
+  const idx = Math.max(0, ZOOM_STEPS.indexOf(state.txtZoom));
+  const label = ['A', 'A+', 'A++'][idx];
+  return `<button type="button" class="icon-btn ${dark?'icon-btn-dark':''}" id="txt-zoom-btn" title="Cambiar tamaño de letra">${label}</button>`;
+}
+
+// ---------- INIT & MIGRACIÓN ----------
+async function init(){
+  const [products, movements, users, despachos] = await Promise.all([
+    loadKey('products', DEFAULT_PRODUCTS),
+    loadKey('movements', []),
+    loadKey('users', DEFAULT_USERS),
+    loadKey('despachos', []),
+  ]);
+  state.products = products;
+  state.movements = movements;
+  state.users = users.map(u => typeof u === 'string'
+    ? { nombre: u, rol: 'operativo', pin: '' }
+    : u
+  );
+  state.despachos = despachos;
+  state.txtZoom = loadTxtZoom();
+  await migrarDatosIniciales();
+  applyTxtZoom();
+  render();
+  subscribeRealtime();
+}
+
+async function migrarDatosIniciales(){
+  const yaMigrado = await loadKey('migracion_arcor_2026_08', false);
+  if(yaMigrado) return;
+
+  state.products = state.products.filter(p => !OLD_SAMPLE_PRODUCT_CODES.includes(p.codigo));
+  const porCodigo = new Map(state.products.map(p => [p.codigo, p]));
+  ARCOR_IMPORT_2026_08.forEach(imp => {
+    const existente = porCodigo.get(imp.codigo);
+    if(existente){
+      if(!existente.codigoProveedor) existente.codigoProveedor = imp.codigoProveedor;
+    } else {
+      const nuevo = {...imp};
+      state.products.push(nuevo);
+      porCodigo.set(imp.codigo, nuevo);
+    }
+  });
+  await saveKey('products', state.products);
+  await saveKey('migracion_arcor_2026_08', true);
+}
+
+// ---------- UTIL ----------
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+function todayISO(){ return new Date().toISOString().slice(0,10); }
+function esc(str){
+  return String(str == null ? '' : str)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
+}
+function fmtDateTime(iso){
+  if(!iso) return '—';
+  try{
+    return new Date(iso).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  }catch(e){ return iso; }
+}
+function productName(codigo){
+  const p = state.products.find(x => x.codigo === codigo);
+  return p ? p.nombre : codigo;
+}
+function userName(){ return state.user ? state.user.nombre : ''; }
+function userRol(){ return state.user ? state.user.rol : null; }
+function isAdmin(){ return userRol() === 'admin'; }
+
+let toastTimer = null;
+function showToast(msg, tone){
+  const slot = document.getElementById('toast-slot');
+  if(!slot) return;
+  clearTimeout(toastTimer);
+  slot.innerHTML = `<div class="toast-msg ${tone||''}">${esc(msg)}</div>`;
+  toastTimer = setTimeout(()=>{ slot.innerHTML = ''; }, 2800);
+}
+
+// ---------- DESPACHOS (CSV del proveedor) ----------
+function splitCSVLine(line){
+  const result = [];
+  let cur = '', inQuotes = false;
+  for(let i=0;i<line.length;i++){
+    const c = line[i];
+    if(c === '"'){ inQuotes = !inQuotes; }
+    else if(c === ',' && !inQuotes){ result.push(cur); cur=''; }
+    else { cur += c; }
+  }
+  result.push(cur);
+  return result;
+}
+function parseDespachoCSV(text){
+  const lines = text.split(/\r\n|\n|\r/);
+  let nroCarga = '', fecha = '', currentOrdenCompra = '', currentRemito = '', totalGeneralDeclarado = null;
+  const rawLineas = [];
+  for(const raw of lines){
+    const line = raw.trim();
+    if(!line) continue;
+    const parts = splitCSVLine(line).map(p=>p.trim());
+    const p0 = parts[0] || '';
+    if(/^Nro\.? de Carga/i.test(p0)){ nroCarga = parts[1]||''; fecha = parts[4]||''; continue; }
+    if(/^Orden de Compra$/i.test(p0)){ currentOrdenCompra = parts[1]||''; continue; }
+    if(/^Nro\.? de Factura/i.test(p0)){ currentRemito = parts[3]||''; continue; }
+    if((parts[1]||'') === 'Total General'){
+      const tg = (parts[4]||'').trim();
+      totalGeneralDeclarado = /^\d+$/.test(tg) ? parseInt(tg,10) : null;
+      continue;
+    }
+    const codigo = (parts[1]||'').trim();
+    const cantidadRaw = (parts[4]||'').trim();
+    const cantidad = /^\d+$/.test(cantidadRaw) ? parseInt(cantidadRaw, 10) : NaN;
+    if(/^\d+$/.test(codigo) && !isNaN(cantidad) && cantidad > 0 && parts.length >= 5){
+      rawLineas.push({
+        ean: parts[0]||'', codigoProveedor: codigo, descripcion: parts[2]||'',
+        unidad: parts[3]||'', cantidad, ordenCompra: currentOrdenCompra, remito: currentRemito,
+      });
+    }
+  }
+  // Ordenar de mayor a menor por código proveedor para agilizar control visual
+  rawLineas.sort((a, b) => {
+    const na = parseInt(a.codigoProveedor, 10);
+    const nb = parseInt(b.codigoProveedor, 10);
+    if(!isNaN(na) && !isNaN(nb)) return nb - na;
+    return String(b.codigoProveedor).localeCompare(String(a.codigoProveedor));
+  });
+  return {
+    nroCarga, fecha, totalGeneralDeclarado,
+    lineas: rawLineas.map(l => ({...l, id: uid(), confirmada:false, recepcionMovId:null})),
+  };
+}
+function arcorToLocalCode(codigoProveedor){
+  const digits = String(codigoProveedor).replace(/\D/g,'');
+  return digits.length > 5 ? digits.slice(-5) : digits;
+}
+function despachoEstaAbierto(d){
+  if(d.cerradoManual) return false;
+  return d.lineas.some(l=>!l.confirmada);
+}
+function getDespachosAbiertos(){
+  return state.despachos
+    .filter(despachoEstaAbierto)
+    .sort((a,b)=> (b.importadoEn||'').localeCompare(a.importadoEn||''));
+}
+function getRecepcionMovs(){
+  return state.movements
+    .filter(m => m.type === 'recepcion')
+    .sort((a,b)=> (b.timestamp||'').localeCompare(a.timestamp||''));
+}
+function getDiferencias(){
+  const out = [];
+  state.despachos.forEach(d=>{
+    d.lineas.forEach(l=>{
+      if(!l.confirmada) return;
+      const hayDiff = l.noRecibido || (typeof l.cantidadRecibida === 'number' && l.cantidadRecibida !== l.cantidad);
+      if(hayDiff || l.notaDiferencia){
+        out.push({...l, despachoId:d.id, nroCarga:d.nroCarga, fecha:d.fecha, importadoEn:d.importadoEn||''});
+      }
+    });
+  });
+  return out.sort((a,b)=> (b.importadoEn||b.fecha||'').localeCompare(a.importadoEn||a.fecha||''));
+}
+function resetLineaFormState(){
+  state.form.despachoOpenLinea = null;
+  state.form.despachoLineaProducto = undefined;
+  state.form.despachoLineaChangeProd = false;
+  state.form.despachoLineaProdQuery = '';
+  state.form.despachoLineaNuevoCodigo = undefined;
+  state.form.despachoLineaNuevoNombre = undefined;
+  state.form.despachoLineaNuevoVence = true;
+  state.form.despachoLineaCantidad = undefined;
+  state.form.despachoLineaLote = undefined;
+  state.form.despachoLineaFecha = undefined;
+  state.form.despachoLineaNota = undefined;
+}
+
+// ---------- RENDER PRINCIPAL ----------
+function render(){
+  const app = document.getElementById('app');
+  if(!state.mode){
+    app.innerHTML = renderLanding();
+    attachLandingHandlers();
+    return;
+  }
+  if(!state.user){
+    app.innerHTML = renderLogin();
+    attachLoginHandlers();
+    return;
+  }
+  app.innerHTML = `
+    ${renderTopbar()}
+    <div class="content">${renderTab()}</div>
+    ${renderBottomNav()}
+  `;
+  attachGlobalHandlers();
+}
+
+// ---------- LANDING & LOGIN ----------
+function renderLanding(){
+  return `
+  <div class="auth-wrap">
+    <div class="auth-top-ctrl">${renderTxtSizeBtn(true)}</div>
+    <div class="auth-hero-icon">🚚</div>
+    <h1>Recepción de Depósito</h1>
+    <div class="auth-sub">Control de camiones e informes de despacho desde el celular.</div>
+    <div class="role-list">
+      <button type="button" class="role-card" data-mode="operativo">
+        <div class="role-ic">📦</div>
+        <div class="role-info">
+          <div class="t">Acceso operativo</div>
+          <div class="d">Importar informes CSV y controlar mercadería recibida.</div>
+        </div>
+        <span class="role-arrow">›</span>
+      </button>
+      <button type="button" class="role-card" data-mode="admin">
+        <div class="role-ic">🔑</div>
+        <div class="role-info">
+          <div class="t">Administración</div>
+          <div class="d">Control, historial, diferencias, Excel y gestión de usuarios.</div>
+        </div>
+        <span class="role-arrow">›</span>
+      </button>
+    </div>
+  </div>`;
+}
+function attachLandingHandlers(){
+  const z = document.getElementById('txt-zoom-btn');
+  if(z) z.addEventListener('click', cycleTxtZoom);
+  document.querySelectorAll('[data-mode]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      state.mode = btn.getAttribute('data-mode');
+      state.form.loginSelectedUser = '';
+      state.form.loginPinError = '';
+      render();
+    });
+  });
+}
+
+function renderLogin(){
+  const rolFiltro = state.mode === 'admin' ? 'admin' : 'operativo';
+  const titulo = state.mode === 'admin' ? 'Administración' : 'Acceso operativo';
+  const sub = state.mode === 'admin'
+    ? 'Elegí tu usuario e ingresá tu PIN.'
+    : 'Elegí tu nombre e ingresá tu PIN para empezar.';
+  const usersDelRol = state.users.filter(u => u.rol === rolFiltro);
+  const selected = state.form.loginSelectedUser || '';
+  const pinError = state.form.loginPinError || '';
+
+  return `
+  <div class="auth-wrap" style="justify-content:flex-start;padding-top:24px;">
+    <div class="auth-top-ctrl">${renderTxtSizeBtn(true)}</div>
+    <button type="button" class="link-btn" id="back-to-landing" style="margin-bottom:14px;">← Volver</button>
+    <div style="margin-bottom:10px;"><span class="pill pill-navy">${state.mode==='admin'?'ADMIN':'OPERATIVO'}</span></div>
+    <h1>${titulo}</h1>
+    <div class="auth-sub" style="margin-bottom:18px;">${sub}</div>
+
+    <div class="role-list">
+      ${usersDelRol.length ? usersDelRol.map(u => {
+        const isSel = selected === u.nombre;
+        return `
+        <button type="button" class="role-card ${isSel?'selected':''}" data-login-user="${esc(u.nombre)}">
+          <div class="role-ic">${state.mode==='admin'?'🔑':'👤'}</div>
+          <div class="role-info">
+            <div class="t">${esc(u.nombre)}</div>
+            <div class="d">${u.pin ? 'Requiere PIN' : 'Ingreso directo'}</div>
+          </div>
+          <span class="pill ${isSel?'pill-ok':'pill-neutral'}">${isSel?'Elegido':'Elegir'}</span>
+        </button>`;
+      }).join('') : '<div class="card"><div class="empty">No hay usuarios para este rol. Crealos desde Administración.</div></div>'}
+    </div>
+
+    ${selected ? `
+      <div class="pin-box">
+        <label class="field-lbl" style="margin-top:0;text-align:center;">PIN de ${esc(selected)}</label>
+        <input type="password" id="pin-input" class="pin-input" placeholder="••••" maxlength="8" inputmode="numeric" autocomplete="off">
+        ${pinError ? `<div class="error-text">${esc(pinError)}</div>` : ''}
+        <button type="button" class="btn btn-primary" id="confirm-login-btn" style="margin-top:12px;">Ingresar</button>
+      </div>
+    ` : ''}
+
+    ${state.mode === 'admin' ? `
+      <div class="hint" style="text-align:center;margin-top:18px;">
+        ¿Primer uso? Usuario <strong>Admin</strong> · PIN <strong>1234</strong>.
+      </div>
+    ` : ''}
+  </div>`;
+}
+function attachLoginHandlers(){
+  const z = document.getElementById('txt-zoom-btn');
+  if(z) z.addEventListener('click', cycleTxtZoom);
+  const back = document.getElementById('back-to-landing');
+  if(back) back.addEventListener('click', ()=>{
+    state.mode = null; state.form.loginSelectedUser = ''; state.form.loginPinError = ''; render();
+  });
+
+  document.querySelectorAll('[data-login-user]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const nombre = btn.getAttribute('data-login-user');
+      const u = state.users.find(x => x.nombre === nombre);
+      state.form.loginSelectedUser = nombre;
+      state.form.loginPinError = '';
+      if(u && !u.pin){
+        completeLogin(u);
+        return;
+      }
+      render();
+      setTimeout(()=>{ const p = document.getElementById('pin-input'); if(p) p.focus(); }, 40);
+    });
+  });
+
+  function completeLogin(u){
+    state.user = { nombre: u.nombre, rol: u.rol };
+    state.tab = 'recepcion';
+    state.form.loginSelectedUser = '';
+    state.form.loginPinError = '';
+    render();
+  }
+  function tryLogin(){
+    const nombre = state.form.loginSelectedUser;
+    const pin = (document.getElementById('pin-input')||{}).value || '';
+    const u = state.users.find(x => x.nombre === nombre);
+    if(!u) return;
+    if(u.pin && u.pin !== pin){
+      state.form.loginPinError = 'PIN incorrecto. Probá de nuevo.';
+      render();
+      setTimeout(()=>{ const p = document.getElementById('pin-input'); if(p) p.focus(); }, 40);
+      return;
+    }
+    completeLogin(u);
+  }
+
+  const confirmBtn = document.getElementById('confirm-login-btn');
+  if(confirmBtn) confirmBtn.addEventListener('click', tryLogin);
+  const pinInput = document.getElementById('pin-input');
+  if(pinInput) pinInput.addEventListener('keydown', e=>{ if(e.key==='Enter') tryLogin(); });
+}
+
+// ---------- TOPBAR & BOTTOM NAV ----------
+function renderTopbar(){
+  const titulos = {
+    recepcion: 'Recepción',
+    actividad: 'Mi actividad',
+    historial: 'Historial',
+    usuarios: 'Usuarios',
+  };
+  return `
+  <header class="topbar">
+    <div class="brand">
+      <small>CONTROL DE DEPÓSITO</small>
+      <h1>${titulos[state.tab] || 'Recepción'}</h1>
+    </div>
+    <div class="topbar-right">
+      ${renderTxtSizeBtn(false)}
+      <span class="user-pill" title="${esc(userName())}">
+        ${isAdmin() ? '<span class="rol-dot" title="Admin"></span>' : ''}
+        ${esc(userName())}
+      </span>
+      <button type="button" class="icon-btn" id="logout-btn">Salir</button>
+    </div>
+  </header>`;
+}
+
+function renderBottomNav(){
+  const abiertos = getDespachosAbiertos().length;
+  const diffs = getDiferencias().length;
+  const tabs = isAdmin()
+    ? [
+        { id:'recepcion', label:'Recepción', ic:'🚚', badge: abiertos || 0 },
+        { id:'historial', label:'Historial', ic:'📋', badge: diffs || 0 },
+        { id:'usuarios',  label:'Usuarios',  ic:'👥', badge: 0 },
+      ]
+    : [
+        { id:'recepcion', label:'Recepción', ic:'🚚', badge: abiertos || 0 },
+        { id:'actividad', label:'Mi actividad', ic:'✓', badge: 0 },
+      ];
+
+  return `
+  <nav class="bottom-nav">
+    ${tabs.map(t => `
+      <button type="button" class="${state.tab===t.id?'active':''}" data-tab="${t.id}">
+        <span class="nav-ic">${t.ic}${t.badge ? `<span class="nav-dot">${t.badge>99?'99+':t.badge}</span>` : ''}</span>
+        <span>${t.label}</span>
+      </button>`).join('')}
+  </nav>`;
+}
+
+function renderTab(){
+  switch(state.tab){
+    case 'recepcion': return renderRecepcion();
+    case 'actividad': return renderMiActividad();
+    case 'historial': return isAdmin() ? renderHistorial() : renderMiActividad();
+    case 'usuarios':  return isAdmin() ? renderUsuarios() : '<div class="card"><div class="empty">Acceso solo para administradores.</div></div>';
+    default: return renderRecepcion();
+  }
+}
+
+// ---------- TAB: RECEPCIÓN ----------
+function renderRecepcion(){
+  const abiertos = getDespachosAbiertos();
+  if(abiertos.length > 0){
+    const validIds = abiertos.map(d=>d.id);
+    if(!state.despachoTab || !validIds.includes(state.despachoTab)){
+      state.despachoTab = abiertos[0].id;
+    }
+  } else {
+    state.despachoTab = null;
+  }
+
+  const fileInput = `<input type="file" id="despacho-file-input" class="sr-file-input" accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel,text/plain">`;
+
+  if(!abiertos.length){
+    return `
+      <label class="upload-hero" for="despacho-file-input">
+        <div class="u-ic">📄</div>
+        <h2>Importar informe de camión</h2>
+        <p>Elegí el archivo <strong>.csv</strong> del proveedor para empezar a controlar la descarga línea por línea.</p>
+        <span class="btn btn-primary" style="pointer-events:none;">+ Seleccionar archivo CSV</span>
+        ${fileInput}
+      </label>
+      <div class="card">
+        <div class="empty" style="padding:18px 8px;">
+          <div class="e-ic">✅</div>
+          <strong>No hay camiones abiertos</strong><br>
+          Cuando subas un informe CSV aparecerá acá listo para controlar.
+        </div>
+      </div>`;
+  }
+
+  const active = abiertos.find(d => d.id === state.despachoTab) || abiertos[0];
+
+  return `
+    <label class="upload-compact" for="despacho-file-input">
+      <div class="uc-left">
+        <div class="uc-ic">📄</div>
+        <div>
+          <div class="uc-txt">Importar otro camión</div>
+          <div class="uc-sub">Subir nuevo archivo .csv</div>
+        </div>
+      </div>
+      <span class="pill pill-navy">+ CSV</span>
+      ${fileInput}
+    </label>
+
+    <div class="truck-tabs">
+      ${abiertos.map(d => {
+        const pend = d.lineas.filter(l=>!l.confirmada).length;
+        const label = d.nroCarga ? `Carga ${d.nroCarga}` : (d.archivoNombre ? d.archivoNombre.replace(/\.csv$/i,'').slice(0,14) : 'Camión');
+        return `
+        <button type="button" class="truck-tab ${d.id===active.id?'active':''}" data-action="select-despacho-tab" data-despacho-id="${d.id}">
+          <span>🚚 ${esc(label)}</span>
+          <span class="t-badge">${pend}</span>
+        </button>`;
+      }).join('')}
+    </div>
+
+    ${renderDespachoPanel(active)}
+  `;
+}
+
+function renderDespachoPanel(d){
+  const total = d.lineas.length;
+  const pendientes = d.lineas.filter(l => !l.confirmada);
+  const controladas = d.lineas.filter(l => l.confirmada);
+  const pct = total > 0 ? Math.round((controladas.length / total) * 100) : 100;
+  const bultosDeclarados = d.lineas.reduce((s,l)=> s + Number(l.cantidad||0), 0);
+  const viewMode = state.despachoView[d.id] || 'pendientes';
+  const query = state.despachoSearch[d.id] || '';
+  const showConfirmClose = state.form.confirmCerrarDespacho === d.id;
+
+  return `
+  <div class="truck-header">
+    <div class="truck-top">
+      <div style="min-width:0;">
+        <div class="truck-title">🚚 ${d.nroCarga ? `Carga ${esc(d.nroCarga)}` : 'Informe de despacho'}</div>
+        <div class="truck-meta">
+          ${d.fecha ? `Fecha ${esc(d.fecha)} · ` : ''}${bultosDeclarados} bultos declarados${d.archivoNombre ? ` · ${esc(d.archivoNombre)}` : ''}
+        </div>
+      </div>
+      <span class="pill ${pendientes.length===0?'pill-ok':'pill-navy'}">${pct}%</span>
+    </div>
+
+    <div class="progress-wrap">
+      <div class="progress-labels">
+        <span>${controladas.length} de ${total} líneas controladas</span>
+        <span>${pendientes.length} pendientes</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill ${pendientes.length===0?'done':''}" style="width:${pct}%"></div>
+      </div>
+    </div>
+
+    <div class="seg-ctrl">
+      <button type="button" class="seg-btn ${viewMode==='pendientes'?'active':''}" data-action="set-despacho-view" data-despacho-id="${d.id}" data-view="pendientes">
+        Pendientes <span class="seg-count">${pendientes.length}</span>
+      </button>
+      <button type="button" class="seg-btn ${viewMode==='controladas'?'active':''}" data-action="set-despacho-view" data-despacho-id="${d.id}" data-view="controladas">
+        Controladas <span class="seg-count">${controladas.length}</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="search-box">
+    <span style="color:var(--ink-muted);font-size:16px;">🔍</span>
+    <input type="text" id="despacho-search-input" placeholder="Buscar código, nombre o EAN…" value="${esc(query)}" autocomplete="off" inputmode="search">
+    ${query ? `<button type="button" class="search-clear" id="despacho-search-clear" title="Limpiar">✕</button>` : ''}
+  </div>
+
+  <div id="despacho-list-body">
+    ${renderDespachoLinesHTML(d)}
+  </div>
+
+  <div class="card" style="margin-top:14px;padding:14px;">
+    ${showConfirmClose ? `
+      <div style="font-size:13.5px;font-weight:700;color:var(--danger);margin-bottom:10px;line-height:1.4;">
+        Quedan ${pendientes.length} línea${pendientes.length!==1?'s':''} sin controlar. Si cerrás el informe ahora, quedarán registradas como faltantes ("no controlado").
+      </div>
+      <div class="row">
+        <button type="button" class="btn btn-outline btn-sm" style="width:100%;" data-action="cancelar-cerrar-informe">Cancelar</button>
+        <button type="button" class="btn btn-danger btn-sm" style="width:100%;" data-action="confirmar-cerrar-informe" data-despacho-id="${d.id}">Sí, cerrar</button>
+      </div>
+    ` : `
+      <button type="button" class="btn btn-outline btn-sm" style="width:100%;" data-action="cerrar-informe" data-despacho-id="${d.id}">
+        Cerrar informe de este camión
+      </button>
+    `}
+  </div>`;
+}
+
+function renderDespachoLinesHTML(d){
+  const viewMode = state.despachoView[d.id] || 'pendientes';
+  const query = (state.despachoSearch[d.id] || '').trim().toLowerCase();
+  const baseList = viewMode === 'controladas'
+    ? d.lineas.filter(l => l.confirmada)
+    : d.lineas.filter(l => !l.confirmada);
+
+  const filtered = query
+    ? baseList.filter(l => {
+        const matched = state.products.find(p => p.codigoProveedor === l.codigoProveedor);
+        return (l.codigoProveedor||'').toLowerCase().includes(query)
+          || (l.descripcion||'').toLowerCase().includes(query)
+          || (l.ean||'').toLowerCase().includes(query)
+          || (matched && (matched.codigo.toLowerCase().includes(query) || matched.nombre.toLowerCase().includes(query)));
+      })
+    : baseList;
+
+  const caption = query
+    ? `${filtered.length} resultado${filtered.length!==1?'s':''} de ${baseList.length}`
+    : `${baseList.length} ${viewMode==='controladas'?'controlada':'pendiente'}${baseList.length!==1?'s':''} · Orden de mayor a menor código`;
+
+  if(!filtered.length){
+    return `
+      <div class="list-caption"><span>${caption}</span></div>
+      <div class="card"><div class="empty">
+        ${query
+          ? `No se encontró ningún producto con "<strong>${esc(query)}</strong>".`
+          : viewMode === 'controladas'
+            ? 'Todavía no controlaste ninguna línea de este camión.'
+            : '✅ ¡Todas las líneas de este camión fueron controladas!'}
+      </div></div>`;
+  }
+
+  return `
+    <div class="list-caption"><span>${caption}</span></div>
+    ${filtered.map(l => viewMode === 'controladas'
+      ? renderControladaRow(l)
+      : renderPendienteRow({...l, despachoId: d.id})
+    ).join('')}`;
+}
+
+function renderControladaRow(l){
+  const isMissing = !!l.noRecibido;
+  const isDiff = !isMissing && typeof l.cantidadRecibida === 'number' && l.cantidadRecibida !== l.cantidad;
+  const cardCls = isMissing ? 'is-missing' : (isDiff ? 'is-diff' : 'is-done');
+  const statusPill = isMissing
+    ? `<span class="pill pill-danger">✕ No llegó</span>`
+    : isDiff
+      ? `<span class="pill pill-warn">⚠ Recibido ${l.cantidadRecibida} de ${l.cantidad}</span>`
+      : `<span class="pill pill-ok">✓ Recibido ${l.cantidadRecibida != null ? l.cantidadRecibida : l.cantidad}</span>`;
+
+  return `
+  <div class="linea-card ${cardCls}">
+    <div class="linea-summary" style="cursor:default;">
+      <div class="linea-info">
+        <div class="linea-top-tags">
+          <span class="code-tag">${esc(l.codigoProveedor)}</span>
+          ${statusPill}
+        </div>
+        <div class="linea-name">${esc(l.descripcion)}</div>
+        ${l.notaDiferencia ? `<div class="nota-chip">📝 ${esc(l.notaDiferencia)}</div>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderPendienteRow(l){
+  const isOpen = state.form.despachoOpenLinea === l.id;
+  const matched = state.products.find(p => p.codigoProveedor === l.codigoProveedor);
+
+  return `
+  <div class="linea-card ${isOpen?'open':''}">
+    <div class="linea-summary" data-action="${isOpen?'cerrar-linea':'abrir-linea'}" data-linea-id="${l.id}" data-despacho-id="${l.despachoId}">
+      <div class="linea-info">
+        <div class="linea-top-tags">
+          <span class="code-tag">${esc(l.codigoProveedor)}</span>
+          ${matched
+            ? `<span class="pill pill-ok">✓ Cód. ${esc(matched.codigo)}</span>`
+            : `<span class="pill pill-neutral">Producto nuevo</span>`}
+        </div>
+        <div class="linea-name">${esc(l.descripcion)}</div>
+        ${l.remito ? `<div class="linea-sub"><span>Remito ${esc(l.remito)}</span></div>` : ''}
+      </div>
+      <div class="linea-right">
+        <div class="qty-badge">
+          <div class="q-num">${l.cantidad}</div>
+          <div class="q-lbl">bultos</div>
+        </div>
+        <span class="btn btn-xs ${isOpen?'btn-outline':'btn-primary'}" style="pointer-events:none;">
+          ${isOpen ? 'Cerrar' : 'Controlar'}
+        </span>
+      </div>
+    </div>
+    ${isOpen ? renderLineaConfirmForm(l, matched) : ''}
+  </div>`;
+}
+
+function getDiffBannerHTML(cantidadVal, declarada){
+  const raw = String(cantidadVal == null ? '' : cantidadVal).trim();
+  if(raw === '' || isNaN(Number(raw)) || Number(raw) < 0){
+    return `<div class="diff-banner danger">⚠ Ingresá una cantidad válida</div>`;
+  }
+  const n = Number(raw);
+  if(n === 0){
+    return `<div class="diff-banner danger">✕ 0 bultos — Se registrará como faltante total</div>`;
+  }
+  if(n === declarada){
+    return `<div class="diff-banner ok">✓ Coincide con lo declarado (${declarada} bultos)</div>`;
+  }
+  if(n < declarada){
+    const faltan = declarada - n;
+    return `<div class="diff-banner warn">⚠ Faltan ${faltan} bulto${faltan!==1?'s':''} (declarado: ${declarada})</div>`;
+  }
+  const sobran = n - declarada;
+  return `<div class="diff-banner warn">⚠ Sobran ${sobran} bulto${sobran!==1?'s':''} (declarado: ${declarada})</div>`;
+}
+
+function renderLineaConfirmForm(l, matched){
+  const fp = state.form.despachoLineaProducto !== undefined
+    ? state.form.despachoLineaProducto
+    : (matched ? matched.codigo : '__nuevo__');
+  const selectedProd = fp && fp !== '__nuevo__' ? state.products.find(p => p.codigo === fp) : null;
+  const showChangeProd = !!state.form.despachoLineaChangeProd;
+  const showNuevo = fp === '__nuevo__';
+
+  const cantVal = state.form.despachoLineaCantidad !== undefined ? state.form.despachoLineaCantidad : String(l.cantidad);
+  const cantNum = Number(cantVal);
+  const hayDiff = cantVal !== '' && !isNaN(cantNum) && cantNum !== l.cantidad;
+  const loteVal = state.form.despachoLineaLote !== undefined ? state.form.despachoLineaLote : (l.remito || '');
+  const fechaVal = state.form.despachoLineaFecha !== undefined ? state.form.despachoLineaFecha : todayISO();
+  const notaVal = state.form.despachoLineaNota !== undefined ? state.form.despachoLineaNota : (l.notaDiferencia || '');
+  const nuevoCodigoVal = state.form.despachoLineaNuevoCodigo !== undefined ? state.form.despachoLineaNuevoCodigo : arcorToLocalCode(l.codigoProveedor);
+  const nuevoNombreVal = state.form.despachoLineaNuevoNombre !== undefined ? state.form.despachoLineaNuevoNombre : l.descripcion;
+  const nuevoVenceVal = state.form.despachoLineaNuevoVence !== false;
+
+  const pickerQuery = (state.form.despachoLineaProdQuery || '').trim().toLowerCase();
+  const pickerMatches = showChangeProd
+    ? (pickerQuery
+        ? state.products.filter(p => p.codigo.toLowerCase().includes(pickerQuery) || p.nombre.toLowerCase().includes(pickerQuery))
+        : state.products
+      ).slice(0, 25)
+    : [];
+
+  return `
+  <div class="linea-drawer">
+    <label class="field-lbl" style="margin-top:0;">Cantidad recibida (bultos)</label>
+    <div class="stepper-row">
+      <button type="button" class="step-btn" id="qty-minus" aria-label="Restar 1">−</button>
+      <input type="number" id="linea-cantidad" class="qty-input-big" min="0" inputmode="numeric" value="${esc(cantVal)}">
+      <button type="button" class="step-btn" id="qty-plus" aria-label="Sumar 1">+</button>
+    </div>
+    <div id="linea-diff-banner">${getDiffBannerHTML(cantVal, l.cantidad)}</div>
+
+    <label class="field-lbl">Observación ${hayDiff ? '(recomendado explicar diferencia)' : '(opcional)'}</label>
+    <input type="text" id="linea-nota" class="${hayDiff?'nota-highlight':''}" placeholder="Ej: 2 bultos rotos, faltó 1 caja…" value="${esc(notaVal)}">
+
+    <div class="row">
+      <div>
+        <label class="field-lbl">Lote / Remito</label>
+        <input type="text" id="linea-lote" value="${esc(loteVal)}" placeholder="Opcional">
+      </div>
+      <div>
+        <label class="field-lbl">Fecha ingreso</label>
+        <input type="date" id="linea-fechaIngreso" value="${esc(fechaVal)}">
+      </div>
+    </div>
+
+    <div class="link-box">
+      <input type="hidden" id="linea-producto" value="${esc(fp)}">
+      ${!showNuevo && selectedProd ? `
+        <div class="link-row">
+          <div class="link-prod-txt">
+            <span style="color:var(--ok);font-weight:800;">✓</span>
+            <strong>${esc(selectedProd.codigo)}</strong> · ${esc(selectedProd.nombre)}
+          </div>
+          <button type="button" class="link-btn" data-action="toggle-change-prod">${showChangeProd ? 'Listo' : 'Cambiar'}</button>
+        </div>
+      ` : `
+        <div class="link-row" style="margin-bottom:6px;">
+          <span class="pill pill-neutral">Producto nuevo en catálogo</span>
+          <button type="button" class="link-btn" data-action="toggle-change-prod">${showChangeProd ? 'Ocultar lista' : 'Vincular existente'}</button>
+        </div>
+        <div class="row">
+          <div>
+            <label class="field-lbl" style="margin-top:4px;">Código interno</label>
+            <input type="text" id="linea-nuevoCodigo" value="${esc(nuevoCodigoVal)}">
+          </div>
+          <div>
+            <label class="field-lbl" style="margin-top:4px;">Nombre</label>
+            <input type="text" id="linea-nuevoNombre" value="${esc(nuevoNombreVal)}">
+          </div>
+        </div>
+        <div class="hint">Sugerido con los últimos 5 dígitos de Arcor (${esc(l.codigoProveedor)}).</div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;font-weight:500;color:var(--ink);">
+          <input type="checkbox" id="linea-nuevoVence" style="width:18px;height:18px;min-height:0;" ${nuevoVenceVal?'checked':''}>
+          Este producto tiene vencimiento
+        </label>
+      `}
+
+      ${showChangeProd ? `
+        <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);">
+          <input type="text" id="linea-prod-search" placeholder="Buscar producto del catálogo…" value="${esc(state.form.despachoLineaProdQuery||'')}" autocomplete="off">
+          <div class="prod-picker-list" id="linea-prod-picker-list">
+            <div class="prod-pick-item" data-pick-prod="__nuevo__" style="font-weight:700;color:var(--accent);">
+              + Crear producto nuevo con código ${esc(arcorToLocalCode(l.codigoProveedor))}
+            </div>
+            ${pickerMatches.map(p => `
+              <div class="prod-pick-item" data-pick-prod="${esc(p.codigo)}">
+                <span class="code-tag code-tag-soft" style="font-size:11px;">${esc(p.codigo)}</span>
+                <span>${esc(p.nombre)}</span>
+              </div>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+    </div>
+
+    <button type="button" id="guardar-linea-btn" class="btn ${cantNum===0?'btn-danger':'btn-ok'}" style="margin-top:14px;"
+      data-action="guardar-linea" data-linea-id="${l.id}" data-despacho-id="${l.despachoId}">
+      ${cantNum === 0 ? 'Registrar como faltante (0)' : `✓ Confirmar recepción (${isNaN(cantNum)?l.cantidad:cantNum} bultos)`}
+    </button>
+
+    <div class="row" style="margin-top:8px;">
+      <button type="button" class="btn btn-outline btn-sm" style="width:100%;" data-action="cerrar-linea">Cancelar</button>
+      <button type="button" class="btn btn-danger-soft btn-sm" style="width:100%;" data-action="marcar-faltante" data-linea-id="${l.id}" data-despacho-id="${l.despachoId}">✕ No llegó</button>
+    </div>
+  </div>`;
+}
+
+// ---------- TAB: MI ACTIVIDAD (Operativo) ----------
+function renderMiActividad(){
+  const hoy = todayISO();
+  const mias = getRecepcionMovs().filter(m => m.usuario === userName());
+  const miasHoy = mias.filter(m => (m.timestamp||'').slice(0,10) === hoy);
+  const bultosHoy = miasHoy.reduce((s,m) => s + Number(m.cantidad||0), 0);
+
+  return `
+  <div class="stat-grid stat-grid-2">
+    <div class="stat-card">
+      <div class="s-num accent">${miasHoy.length}</div>
+      <div class="s-lbl">Líneas hoy</div>
+    </div>
+    <div class="stat-card">
+      <div class="s-num">${bultosHoy}</div>
+      <div class="s-lbl">Bultos hoy</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Tus recepciones recientes</div>
+    <div class="card-sub">Últimos controles registrados con tu usuario.</div>
+    ${mias.length ? mias.slice(0, 30).map(renderMovRow).join('') : `
+      <div class="empty">Todavía no registraste recepciones.</div>
+    `}
+  </div>`;
+}
+
+// ---------- TAB: HISTORIAL (Admin) ----------
+function renderHistorial(){
+  const recepciones = getRecepcionMovs();
+  const diffs = getDiferencias();
+  const hoy = todayISO();
+  const hoyCount = recepciones.filter(m => (m.timestamp||'').slice(0,10) === hoy).length;
+  const abiertos = getDespachosAbiertos().length;
+  const subTab = state.form.historialSubTab || (diffs.length ? 'diferencias' : 'recepciones');
+  const hQuery = state.form.historialQuery || '';
+
+  return `
+  <div class="stat-grid">
+    <div class="stat-card">
+      <div class="s-num accent">${hoyCount}</div>
+      <div class="s-lbl">Hoy</div>
+    </div>
+    <div class="stat-card">
+      <div class="s-num">${abiertos}</div>
+      <div class="s-lbl">Abiertos</div>
+    </div>
+    <div class="stat-card">
+      <div class="s-num ${diffs.length?'danger':''}">${diffs.length}</div>
+      <div class="s-lbl">Diferencias</div>
+    </div>
+  </div>
+
+  <button type="button" class="btn btn-navy" id="export-excel-btn" style="margin-bottom:12px;">
+    ⬇ Exportar a Excel (.xlsx)
+  </button>
+
+  <div class="seg-ctrl" style="margin-top:0;margin-bottom:12px;">
+    <button type="button" class="seg-btn ${subTab==='diferencias'?'active':''}" data-hist-sub="diferencias">
+      Diferencias <span class="seg-count ${diffs.length?'warn':''}">${diffs.length}</span>
+    </button>
+    <button type="button" class="seg-btn ${subTab==='recepciones'?'active':''}" data-hist-sub="recepciones">
+      Recepciones <span class="seg-count">${recepciones.length}</span>
+    </button>
+  </div>
+
+  ${subTab === 'diferencias' ? `
+    <div class="card">
+      <div class="card-title">Diferencias en recepción</div>
+      <div class="card-sub">Faltantes, sobrantes, productos no recibidos o líneas con observación.</div>
+      ${diffs.length ? diffs.map(l => `
+        <div class="list-row">
+          <div class="list-main">
+            <div class="list-title">${esc(l.descripcion)}</div>
+            <div class="list-meta">
+              <span class="code-tag code-tag-soft" style="font-size:11px;">${esc(l.codigoProveedor)}</span>
+              <span>Carga ${esc(l.nroCarga||'—')}${l.fecha ? ` · ${esc(l.fecha)}` : ''}</span>
+            </div>
+            <div class="list-meta" style="margin-top:6px;">
+              ${l.noRecibido
+                ? `<span class="pill pill-danger">✕ No llegó (declarado: ${l.cantidad})</span>`
+                : `<span class="pill pill-warn">⚠ Declarado ${l.cantidad} · Recibido ${l.cantidadRecibida}</span>`}
+            </div>
+            ${l.notaDiferencia ? `<div class="nota-chip">📝 ${esc(l.notaDiferencia)}</div>` : ''}
+          </div>
+        </div>`).join('') : `
+        <div class="empty">
+          <div class="e-ic">👍</div>
+          No hay diferencias registradas.
+        </div>`}
+    </div>
+  ` : `
+    <div class="search-box">
+      <span style="color:var(--ink-muted);font-size:16px;">🔍</span>
+      <input type="text" id="historial-search" placeholder="Filtrar por producto, código, lote o usuario…" value="${esc(hQuery)}" autocomplete="off">
+      ${hQuery ? `<button type="button" class="search-clear" id="historial-search-clear">✕</button>` : ''}
+    </div>
+    <div class="card" id="historial-list-card">
+      ${renderHistorialListHTML(recepciones, hQuery)}
+    </div>
+  `}`;
+}
+
+function renderHistorialListHTML(recepciones, query){
+  const q = (query||'').trim().toLowerCase();
+  const filtered = q
+    ? recepciones.filter(m =>
+        (m.productoCodigo||'').toLowerCase().includes(q)
+        || productName(m.productoCodigo).toLowerCase().includes(q)
+        || (m.lote||'').toLowerCase().includes(q)
+        || (m.usuario||'').toLowerCase().includes(q)
+      )
+    : recepciones;
+
+  if(!filtered.length){
+    return `<div class="empty">${q ? 'No hay recepciones que coincidan con esa búsqueda.' : 'Todavía no hay recepciones registradas.'}</div>`;
+  }
+  return filtered.slice(0, 120).map(renderMovRow).join('')
+    + (filtered.length > 120 ? `<div class="hint" style="text-align:center;margin-top:10px;">Mostrando las últimas 120 de ${filtered.length}. Usá el buscador o exportá a Excel para ver todo.</div>` : '');
+}
+
+function renderMovRow(m){
+  return `
+  <div class="list-row">
+    <div class="list-main">
+      <div class="list-title">${esc(productName(m.productoCodigo))}</div>
+      <div class="list-meta">
+        <span class="code-tag code-tag-soft" style="font-size:11px;">${esc(m.productoCodigo)}</span>
+        ${m.lote ? `<span>Lote ${esc(m.lote)}</span>` : ''}
+        <span>👤 ${esc(m.usuario)}</span>
+        <span>${fmtDateTime(m.timestamp)}</span>
+      </div>
+    </div>
+    <div class="qty-badge" style="min-width:56px;padding:4px 8px;">
+      <div class="q-num" style="font-size:16px;">${m.cantidad}</div>
+      <div class="q-lbl">bultos</div>
+    </div>
+  </div>`;
+}
+
+// ---------- TAB: USUARIOS (Admin) ----------
+function renderUsuarios(){
+  const f = state.form.config || {};
+  const adminCount = state.users.filter(u => u.rol === 'admin').length;
+
+  return `
+  <div class="card">
+    <div class="card-title">Usuarios habilitados</div>
+    <div class="card-sub">Administrá quién puede entrar a controlar recepciones y su PIN.</div>
+    ${state.users.map((u, i) => {
+      const canDelete = u.nombre !== userName() && !(u.rol === 'admin' && adminCount <= 1);
+      return `
+      <div class="list-row" style="align-items:center;">
+        <div class="list-main">
+          <div class="list-title">${esc(u.nombre)}</div>
+          <div class="list-meta">
+            <span class="pill ${u.rol==='admin'?'pill-warn':'pill-neutral'}">${u.rol==='admin'?'Admin':'Operativo'}</span>
+            <span>${u.pin ? '🔒 Con PIN' : '⚠ Sin PIN'}</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button type="button" class="btn btn-outline btn-xs" data-action="editar-usuario" data-idx="${i}">Editar</button>
+          ${canDelete ? `<button type="button" class="btn btn-danger-soft btn-xs" data-action="eliminar-usuario" data-idx="${i}">Borrar</button>` : ''}
+        </div>
+      </div>
+      ${f.editIdx === i ? `
+        <div style="background:var(--bg);border-radius:12px;padding:12px;margin:8px 0 12px;">
+          <div class="row">
+            <div>
+              <label class="field-lbl" style="margin-top:0;">Nombre</label>
+              <input type="text" id="edit-nombre-${i}" value="${esc(u.nombre)}">
+            </div>
+            <div>
+              <label class="field-lbl" style="margin-top:0;">Rol</label>
+              <select id="edit-rol-${i}">
+                <option value="operativo" ${u.rol==='operativo'?'selected':''}>Operativo</option>
+                <option value="admin" ${u.rol==='admin'?'selected':''}>Admin</option>
+              </select>
+            </div>
+          </div>
+          <label class="field-lbl">Nuevo PIN (dejalo vacío para mantener el actual)</label>
+          <input type="password" id="edit-pin-${i}" placeholder="Nuevo PIN numérico" inputmode="numeric" maxlength="8">
+          <div class="row" style="margin-top:12px;">
+            <button type="button" class="btn btn-outline btn-sm" style="width:100%;" data-action="cancelar-editar">Cancelar</button>
+            <button type="button" class="btn btn-primary btn-sm" style="width:100%;" data-action="guardar-usuario" data-idx="${i}">Guardar</button>
+          </div>
+        </div>
+      ` : ''}`;
+    }).join('')}
+  </div>
+
+  <div class="card">
+    <div class="card-title">Agregar usuario</div>
+    <div class="row">
+      <div>
+        <label class="field-lbl">Nombre</label>
+        <input type="text" id="nuevo-nombre" placeholder="Ej: Juan Pérez">
+      </div>
+      <div>
+        <label class="field-lbl">Rol</label>
+        <select id="nuevo-rol">
+          <option value="operativo">Operativo</option>
+          <option value="admin">Admin</option>
+        </select>
+      </div>
+    </div>
+    <label class="field-lbl">PIN de acceso</label>
+    <input type="password" id="nuevo-pin" placeholder="PIN numérico (opcional)" inputmode="numeric" maxlength="8">
+    <button type="button" class="btn btn-primary" id="agregar-usuario-btn" style="margin-top:14px;">+ Agregar usuario</button>
+  </div>`;
+}
+
+// ---------- EXPORTAR EXCEL ----------
+function exportExcel(){
+  const wb = XLSX.utils.book_new();
+  const recepSheet = getRecepcionMovs().map(m => ({
+    Fecha_Hora: m.timestamp,
+    Usuario: m.usuario,
+    Producto_Codigo: m.productoCodigo,
+    Producto_Nombre: productName(m.productoCodigo),
+    Lote: m.lote || '',
+    Bultos: m.cantidad,
+    Fecha_Ingreso: m.fechaIngreso || '',
+  }));
+  const diffSheet = getDiferencias().map(l => ({
+    Carga: l.nroCarga || '',
+    Fecha_Informe: l.fecha || '',
+    Codigo_Proveedor: l.codigoProveedor || '',
+    Producto: l.descripcion,
+    Cantidad_Declarada: l.cantidad,
+    Cantidad_Recibida: l.cantidadRecibida != null ? l.cantidadRecibida : '',
+    No_Llego: l.noRecibido ? 'Si' : 'No',
+    Observacion: l.notaDiferencia || '',
+  }));
+  const prodSheet = state.products.map(p => ({
+    Codigo: p.codigo,
+    Nombre: p.nombre,
+    Codigo_Proveedor: p.codigoProveedor || '',
+    Vence: p.vence ? 'Si' : 'No',
+  }));
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(recepSheet), 'Recepciones');
+  if(diffSheet.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(diffSheet), 'Diferencias');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(prodSheet), 'Productos');
+  XLSX.writeFile(wb, 'recepcion-deposito-' + todayISO() + '.xlsx');
+  showToast('Excel descargado.', 'ok');
+}
+
+// ---------- HANDLERS ----------
+function attachGlobalHandlers(){
+  const logout = document.getElementById('logout-btn');
+  if(logout) logout.addEventListener('click', ()=>{
+    state.user = null;
+    state.mode = null;
+    state.tab = 'recepcion';
+    state.form = {};
+    render();
+  });
+
+  const txtZoomBtn = document.getElementById('txt-zoom-btn');
+  if(txtZoomBtn) txtZoomBtn.addEventListener('click', cycleTxtZoom);
+
+  document.querySelectorAll('[data-tab]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      state.tab = btn.getAttribute('data-tab');
+      render();
+      window.scrollTo(0, 0);
+    });
+  });
+
+  // --- RECEPCIÓN: Importar CSV ---
+  const despachoInput = document.getElementById('despacho-file-input');
+  if(despachoInput){
+    despachoInput.addEventListener('change', e=>{
+      const file = e.target.files[0];
+      e.target.value = '';
+      if(!file) return;
+      const reader = new FileReader();
+      reader.onload = async ev=>{
+        try{
+          const parsed = parseDespachoCSV(ev.target.result);
+          if(parsed.lineas.length === 0){
+            showToast('No se encontraron productos en ese archivo.', 'warn');
+            return;
+          }
+          const despacho = {
+            id: uid(),
+            nroCarga: parsed.nroCarga,
+            fecha: parsed.fecha,
+            archivoNombre: file.name,
+            importadoEn: new Date().toISOString(),
+            totalGeneralDeclarado: parsed.totalGeneralDeclarado,
+            lineas: parsed.lineas,
+          };
+          state.despachos.push(despacho);
+          state.despachoTab = despacho.id;
+          state.despachoView[despacho.id] = 'pendientes';
+          resetLineaFormState();
+          await saveKey('despachos', state.despachos);
+          const totalCargado = parsed.lineas.reduce((s,l)=>s+l.cantidad, 0);
+          let msg = `Camión importado: ${parsed.lineas.length} líneas (${totalCargado} bultos).`;
+          if(parsed.totalGeneralDeclarado && parsed.totalGeneralDeclarado !== totalCargado){
+            msg += ` Ojo: el informe declara ${parsed.totalGeneralDeclarado}.`;
+          }
+          showToast(msg, 'ok');
+          render();
+        }catch(err){
+          showToast('No se pudo leer el CSV. Verificá el archivo.', 'danger');
+        }
+      };
+      reader.readAsText(file, 'windows-1252');
+    });
+  }
+
+  // --- RECEPCIÓN: Cambiar camión ---
+  document.querySelectorAll('[data-action=select-despacho-tab]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      state.despachoTab = btn.getAttribute('data-despacho-id');
+      state.form.confirmCerrarDespacho = null;
+      resetLineaFormState();
+      render();
+    });
+  });
+
+  // --- RECEPCIÓN: Cambiar sub-vista Pendientes / Controladas ---
+  document.querySelectorAll('[data-action=set-despacho-view]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const id = btn.getAttribute('data-despacho-id');
+      state.despachoView[id] = btn.getAttribute('data-view');
+      resetLineaFormState();
+      render();
+    });
+  });
+
+  // --- RECEPCIÓN: Buscador instantáneo (sin perder foco ni cerrar teclado) ---
+  const despSearchInput = document.getElementById('despacho-search-input');
+  if(despSearchInput){
+    despSearchInput.addEventListener('input', e=>{
+      const id = state.despachoTab;
+      if(!id) return;
+      state.despachoSearch[id] = e.target.value;
+      const d = state.despachos.find(x => x.id === id);
+      const listBody = document.getElementById('despacho-list-body');
+      if(d && listBody){
+        listBody.innerHTML = renderDespachoLinesHTML(d);
+        attachDespachoListHandlers();
+      }
+      // Mostrar/ocultar botón limpiar
+      const box = despSearchInput.parentElement;
+      let clr = document.getElementById('despacho-search-clear');
+      if(e.target.value && !clr){
+        clr = document.createElement('button');
+        clr.type = 'button';
+        clr.id = 'despacho-search-clear';
+        clr.className = 'search-clear';
+        clr.textContent = '✕';
+        clr.addEventListener('click', ()=>{
+          state.despachoSearch[id] = '';
+          despSearchInput.value = '';
+          if(d && listBody){
+            listBody.innerHTML = renderDespachoLinesHTML(d);
+            attachDespachoListHandlers();
+          }
+          clr.remove();
+          despSearchInput.focus();
+        });
+        box.appendChild(clr);
+      } else if(!e.target.value && clr){
+        clr.remove();
+      }
+    });
+  }
+  const despSearchClear = document.getElementById('despacho-search-clear');
+  if(despSearchClear){
+    despSearchClear.addEventListener('click', ()=>{
+      const id = state.despachoTab;
+      if(id) state.despachoSearch[id] = '';
+      render();
+    });
+  }
+
+  attachDespachoListHandlers();
+
+  // --- RECEPCIÓN: Cerrar informe ---
+  document.querySelectorAll('[data-action=cerrar-informe]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const id = btn.getAttribute('data-despacho-id');
+      const d = state.despachos.find(x => x.id === id);
+      if(!d) return;
+      const pendientes = d.lineas.filter(l=>!l.confirmada).length;
+      if(pendientes > 0){
+        state.form.confirmCerrarDespacho = id;
+        render();
+        return;
+      }
+      d.cerradoManual = true;
+      await saveKey('despachos', state.despachos);
+      showToast('Informe cerrado.', 'ok');
+      render();
+    });
+  });
+  document.querySelectorAll('[data-action=cancelar-cerrar-informe]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{ state.form.confirmCerrarDespacho = null; render(); });
+  });
+  document.querySelectorAll('[data-action=confirmar-cerrar-informe]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const id = btn.getAttribute('data-despacho-id');
+      const d = state.despachos.find(x => x.id === id);
+      if(!d) return;
+      d.lineas.forEach(l=>{
+        if(!l.confirmada){
+          l.confirmada = true;
+          l.noRecibido = true;
+          l.cantidadRecibida = 0;
+          l.notaDiferencia = l.notaDiferencia || 'No controlado — informe cerrado manualmente';
+        }
+      });
+      d.cerradoManual = true;
+      state.form.confirmCerrarDespacho = null;
+      resetLineaFormState();
+      await saveKey('despachos', state.despachos);
+      showToast('Informe cerrado.', 'warn');
+      render();
+    });
+  });
+
+  // --- HISTORIAL ---
+  document.querySelectorAll('[data-hist-sub]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      state.form.historialSubTab = btn.getAttribute('data-hist-sub');
+      render();
+    });
+  });
+  const histSearch = document.getElementById('historial-search');
+  if(histSearch){
+    histSearch.addEventListener('input', e=>{
+      state.form.historialQuery = e.target.value;
+      const card = document.getElementById('historial-list-card');
+      if(card) card.innerHTML = renderHistorialListHTML(getRecepcionMovs(), e.target.value);
+      const box = histSearch.parentElement;
+      let clr = document.getElementById('historial-search-clear');
+      if(e.target.value && !clr){
+        clr = document.createElement('button');
+        clr.type = 'button';
+        clr.id = 'historial-search-clear';
+        clr.className = 'search-clear';
+        clr.textContent = '✕';
+        clr.addEventListener('click', ()=>{
+          state.form.historialQuery = '';
+          histSearch.value = '';
+          if(card) card.innerHTML = renderHistorialListHTML(getRecepcionMovs(), '');
+          clr.remove();
+          histSearch.focus();
+        });
+        box.appendChild(clr);
+      } else if(!e.target.value && clr){
+        clr.remove();
+      }
+    });
+  }
+  const histClear = document.getElementById('historial-search-clear');
+  if(histClear){
+    histClear.addEventListener('click', ()=>{ state.form.historialQuery = ''; render(); });
+  }
+  const exportBtn = document.getElementById('export-excel-btn');
+  if(exportBtn) exportBtn.addEventListener('click', exportExcel);
+
+  // --- USUARIOS ---
+  document.querySelectorAll('[data-action=editar-usuario]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      state.form.config = { editIdx: Number(btn.getAttribute('data-idx')) };
+      render();
+    });
+  });
+  document.querySelectorAll('[data-action=cancelar-editar]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{ state.form.config = {}; render(); });
+  });
+  document.querySelectorAll('[data-action=eliminar-usuario]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const idx = Number(btn.getAttribute('data-idx'));
+      state.users.splice(idx, 1);
+      await saveKey('users', state.users);
+      state.form.config = {};
+      showToast('Usuario eliminado.');
+      render();
+    });
+  });
+  document.querySelectorAll('[data-action=guardar-usuario]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const idx = Number(btn.getAttribute('data-idx'));
+      const nombre = (document.getElementById('edit-nombre-'+idx).value||'').trim();
+      const rol = document.getElementById('edit-rol-'+idx).value;
+      const newPin = (document.getElementById('edit-pin-'+idx).value||'').trim();
+      if(!nombre){ showToast('Ingresá un nombre.', 'warn'); return; }
+      const adminCount = state.users.filter(u => u.rol === 'admin').length;
+      if(state.users[idx].rol === 'admin' && rol !== 'admin' && adminCount <= 1){
+        showToast('Debe quedar al menos un administrador.', 'warn'); return;
+      }
+      const prevNombre = state.users[idx].nombre;
+      state.users[idx].nombre = nombre;
+      state.users[idx].rol = rol;
+      if(newPin) state.users[idx].pin = newPin;
+      if(state.user && state.user.nombre === prevNombre){
+        state.user.nombre = nombre;
+        state.user.rol = rol;
+      }
+      await saveKey('users', state.users);
+      state.form.config = {};
+      showToast('Usuario actualizado.', 'ok');
+      render();
+    });
+  });
+  const agregarBtn = document.getElementById('agregar-usuario-btn');
+  if(agregarBtn) agregarBtn.addEventListener('click', async ()=>{
+    const nombre = (document.getElementById('nuevo-nombre').value||'').trim();
+    const rol = document.getElementById('nuevo-rol').value;
+    const pin = (document.getElementById('nuevo-pin').value||'').trim();
+    if(!nombre){ showToast('Ingresá un nombre.', 'warn'); return; }
+    if(state.users.find(u=>u.nombre.toLowerCase()===nombre.toLowerCase())){
+      showToast('Ya existe un usuario con ese nombre.', 'warn'); return;
+    }
+    state.users.push({ nombre, rol, pin });
+    await saveKey('users', state.users);
+    showToast('Usuario agregado.', 'ok');
+    render();
+  });
+}
+
+// Handlers solo de las líneas del camión (re-utilizados tras búsqueda inline)
+function attachDespachoListHandlers(){
+  document.querySelectorAll('[data-action=abrir-linea]').forEach(el=>{
+    el.addEventListener('click', ()=>{
+      resetLineaFormState();
+      state.form.despachoOpenLinea = el.getAttribute('data-linea-id');
+      render();
+    });
+  });
+  document.querySelectorAll('[data-action=cerrar-linea]').forEach(el=>{
+    el.addEventListener('click', ()=>{
+      resetLineaFormState();
+      render();
+    });
+  });
+
+  // Encontrar la línea abierta actual (para feedback en vivo de cantidad)
+  const activeDespacho = state.despachos.find(d => d.id === state.despachoTab);
+  const openLinea = activeDespacho && state.form.despachoOpenLinea
+    ? activeDespacho.lineas.find(l => l.id === state.form.despachoOpenLinea)
+    : null;
+
+  function syncQtyFeedback(valStr){
+    state.form.despachoLineaCantidad = valStr;
+    if(!openLinea) return;
+    const banner = document.getElementById('linea-diff-banner');
+    if(banner) banner.innerHTML = getDiffBannerHTML(valStr, openLinea.cantidad);
+    const n = Number(valStr);
+    const hayDiff = valStr !== '' && !isNaN(n) && n !== openLinea.cantidad;
+    const notaEl = document.getElementById('linea-nota');
+    if(notaEl) notaEl.classList.toggle('nota-highlight', hayDiff);
+    const saveBtn = document.getElementById('guardar-linea-btn');
+    if(saveBtn){
+      if(valStr !== '' && n === 0){
+        saveBtn.className = 'btn btn-danger';
+        saveBtn.textContent = 'Registrar como faltante (0)';
+      } else {
+        saveBtn.className = 'btn btn-ok';
+        saveBtn.textContent = `✓ Confirmar recepción (${valStr!==''&&!isNaN(n)?n:openLinea.cantidad} bultos)`;
+      }
+    }
+  }
+
+  const qtyEl = document.getElementById('linea-cantidad');
+  const minusBtn = document.getElementById('qty-minus');
+  const plusBtn = document.getElementById('qty-plus');
+  if(qtyEl){
+    qtyEl.addEventListener('input', e => syncQtyFeedback(e.target.value));
+  }
+  if(minusBtn && qtyEl){
+    minusBtn.addEventListener('click', ()=>{
+      const cur = parseInt(qtyEl.value, 10);
+      const next = isNaN(cur) ? 0 : Math.max(0, cur - 1);
+      qtyEl.value = String(next);
+      syncQtyFeedback(qtyEl.value);
+    });
+  }
+  if(plusBtn && qtyEl){
+    plusBtn.addEventListener('click', ()=>{
+      const cur = parseInt(qtyEl.value, 10);
+      const next = isNaN(cur) ? 1 : cur + 1;
+      qtyEl.value = String(next);
+      syncQtyFeedback(qtyEl.value);
+    });
+  }
+
+  const notaEl = document.getElementById('linea-nota');
+  if(notaEl) notaEl.addEventListener('input', e=>{ state.form.despachoLineaNota = e.target.value; });
+  const loteEl = document.getElementById('linea-lote');
+  if(loteEl) loteEl.addEventListener('input', e=>{ state.form.despachoLineaLote = e.target.value; });
+  const fechaEl = document.getElementById('linea-fechaIngreso');
+  if(fechaEl) fechaEl.addEventListener('input', e=>{ state.form.despachoLineaFecha = e.target.value; });
+  const nuevoCodEl = document.getElementById('linea-nuevoCodigo');
+  if(nuevoCodEl) nuevoCodEl.addEventListener('input', e=>{ state.form.despachoLineaNuevoCodigo = e.target.value; });
+  const nuevoNomEl = document.getElementById('linea-nuevoNombre');
+  if(nuevoNomEl) nuevoNomEl.addEventListener('input', e=>{ state.form.despachoLineaNuevoNombre = e.target.value; });
+  const nuevoVenceEl = document.getElementById('linea-nuevoVence');
+  if(nuevoVenceEl) nuevoVenceEl.addEventListener('change', e=>{ state.form.despachoLineaNuevoVence = e.target.checked; });
+
+  // Cambiar / buscar producto a vincular
+  document.querySelectorAll('[data-action=toggle-change-prod]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      state.form.despachoLineaChangeProd = !state.form.despachoLineaChangeProd;
+      state.form.despachoLineaProdQuery = '';
+      render();
+      if(state.form.despachoLineaChangeProd){
+        setTimeout(()=>{ const s = document.getElementById('linea-prod-search'); if(s) s.focus(); }, 30);
+      }
+    });
+  });
+
+  const prodSearchEl = document.getElementById('linea-prod-search');
+  if(prodSearchEl && openLinea){
+    prodSearchEl.addEventListener('input', e=>{
+      state.form.despachoLineaProdQuery = e.target.value;
+      const q = e.target.value.trim().toLowerCase();
+      const matches = (q
+        ? state.products.filter(p => p.codigo.toLowerCase().includes(q) || p.nombre.toLowerCase().includes(q))
+        : state.products
+      ).slice(0, 25);
+      const list = document.getElementById('linea-prod-picker-list');
+      if(list){
+        list.innerHTML = `
+          <div class="prod-pick-item" data-pick-prod="__nuevo__" style="font-weight:700;color:var(--accent);">
+            + Crear producto nuevo con código ${esc(arcorToLocalCode(openLinea.codigoProveedor))}
+          </div>
+          ${matches.map(p => `
+            <div class="prod-pick-item" data-pick-prod="${esc(p.codigo)}">
+              <span class="code-tag code-tag-soft" style="font-size:11px;">${esc(p.codigo)}</span>
+              <span>${esc(p.nombre)}</span>
+            </div>`).join('')}`;
+        attachProdPickHandlers();
+      }
+    });
+  }
+  attachProdPickHandlers();
+
+  // Guardar recepción de línea
+  document.querySelectorAll('[data-action=guardar-linea]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const lineaId = btn.getAttribute('data-linea-id');
+      const despachoId = btn.getAttribute('data-despacho-id');
+      const despacho = state.despachos.find(d => d.id === despachoId);
+      const linea = despacho ? despacho.lineas.find(l => l.id === lineaId) : null;
+      if(!linea){ showToast('No se encontró la línea.', 'danger'); return; }
+
+      const productoCodigo = await resolveAndLinkProduct(linea);
+      if(!productoCodigo) return;
+
+      const cantidadRaw = (document.getElementById('linea-cantidad')||{}).value ?? '';
+      const cantidad = Number(cantidadRaw);
+      if(cantidadRaw === '' || isNaN(cantidad) || cantidad < 0){
+        showToast('Ingresá una cantidad válida.', 'warn'); return;
+      }
+
+      const nota = ((document.getElementById('linea-nota')||{}).value || '').trim();
+
+      if(cantidad === 0){
+        linea.confirmada = true;
+        linea.noRecibido = true;
+        linea.cantidadRecibida = 0;
+        linea.notaDiferencia = nota || 'No llegó';
+        await saveKey('despachos', state.despachos);
+        resetLineaFormState();
+        showToast(`Registrado como faltante: ${linea.descripcion}.`, 'warn');
+        render();
+        return;
+      }
+
+      const mov = {
+        id: uid(),
+        type: 'recepcion',
+        timestamp: new Date().toISOString(),
+        usuario: userName(),
+        productoCodigo,
+        lote: ((document.getElementById('linea-lote')||{}).value || '').trim(),
+        cantidad,
+        fechaIngreso: (document.getElementById('linea-fechaIngreso')||{}).value || todayISO(),
+        despachoLineaId: linea.id,
+      };
+      state.movements.push(mov);
+      linea.confirmada = true;
+      linea.recepcionMovId = mov.id;
+      linea.cantidadRecibida = cantidad;
+      linea.notaDiferencia = nota;
+      await saveKey('movements', state.movements);
+      await saveKey('despachos', state.despachos);
+      resetLineaFormState();
+
+      const diff = cantidad !== linea.cantidad;
+      const camionCompleto = despacho.lineas.every(l => l.confirmada);
+      showToast(
+        camionCompleto
+          ? '🎉 ¡Camión completo! Todas las líneas controladas.'
+          : diff
+            ? `Confirmado con diferencia (declarado ${linea.cantidad}, recibido ${cantidad}).`
+            : `✓ Confirmado: ${cantidad} bultos.`,
+        camionCompleto ? 'ok' : (diff ? 'warn' : 'ok')
+      );
+      render();
+    });
+  });
+
+  // Marcar como faltante (No llegó)
+  document.querySelectorAll('[data-action=marcar-faltante]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const lineaId = btn.getAttribute('data-linea-id');
+      const despachoId = btn.getAttribute('data-despacho-id');
+      const despacho = state.despachos.find(d => d.id === despachoId);
+      const linea = despacho ? despacho.lineas.find(l => l.id === lineaId) : null;
+      if(!linea) return;
+
+      await resolveAndLinkProduct(linea, true);
+
+      const nota = ((document.getElementById('linea-nota')||{}).value || '').trim();
+      linea.confirmada = true;
+      linea.noRecibido = true;
+      linea.cantidadRecibida = 0;
+      linea.notaDiferencia = nota || 'No llegó';
+      resetLineaFormState();
+      await saveKey('despachos', state.despachos);
+      showToast(`Marcado como faltante: ${linea.descripcion}.`, 'warn');
+      render();
+    });
+  });
+}
+
+function attachProdPickHandlers(){
+  document.querySelectorAll('[data-pick-prod]').forEach(item=>{
+    item.addEventListener('click', ()=>{
+      state.form.despachoLineaProducto = item.getAttribute('data-pick-prod');
+      state.form.despachoLineaChangeProd = false;
+      state.form.despachoLineaProdQuery = '';
+      render();
+    });
+  });
+}
+
+async function resolveAndLinkProduct(linea, allowFallback){
+  const hiddenVal = (document.getElementById('linea-producto')||{}).value;
+  let productoCodigo = hiddenVal || '__nuevo__';
+
+  if(productoCodigo === '__nuevo__'){
+    const nuevoCodigo = ((state.form.despachoLineaNuevoCodigo !== undefined
+      ? state.form.despachoLineaNuevoCodigo
+      : (document.getElementById('linea-nuevoCodigo')||{}).value) || '').trim() || (allowFallback ? arcorToLocalCode(linea.codigoProveedor) : '');
+    const nuevoNombre = ((state.form.despachoLineaNuevoNombre !== undefined
+      ? state.form.despachoLineaNuevoNombre
+      : (document.getElementById('linea-nuevoNombre')||{}).value) || '').trim() || (allowFallback ? linea.descripcion : '');
+
+    if(!nuevoCodigo || !nuevoNombre){
+      showToast('Completá código y nombre del producto nuevo.', 'warn');
+      return null;
+    }
+    const existente = state.products.find(p => p.codigo === nuevoCodigo);
+    if(!existente){
+      const venceEl = document.getElementById('linea-nuevoVence');
+      state.products.push({
+        codigo: nuevoCodigo,
+        nombre: nuevoNombre,
+        vence: venceEl ? venceEl.checked : (state.form.despachoLineaNuevoVence !== false),
+        codigoProveedor: linea.codigoProveedor,
+      });
+      await saveKey('products', state.products);
+    } else if(existente.codigoProveedor !== linea.codigoProveedor){
+      existente.codigoProveedor = linea.codigoProveedor;
+      await saveKey('products', state.products);
+    }
+    return nuevoCodigo;
+  }
+
+  const prod = state.products.find(p => p.codigo === productoCodigo);
+  if(prod && prod.codigoProveedor !== linea.codigoProveedor){
+    prod.codigoProveedor = linea.codigoProveedor;
+    await saveKey('products', state.products);
+  }
+  return productoCodigo;
+}
+
+init();
+</script>
+</body>
+</html>
