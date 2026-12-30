@@ -465,6 +465,36 @@
     width:26px;height:26px;border-radius:50%;font-size:14px;font-weight:700;
     cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
   }
+  .kbd-toggle{
+    background:#EEF2F6;border:1px solid #D5DEE8;color:var(--navy);
+    border-radius:8px;height:30px;padding:0 8px;
+    font-family:'JetBrains Mono',monospace;font-size:11.5px;font-weight:800;
+    cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;
+  }
+  .kbd-toggle.active{background:var(--navy);border-color:var(--navy);color:var(--yellow);}
+  .list-toolbar{
+    display:flex;align-items:center;gap:8px;margin-bottom:10px;
+  }
+  .mode-pills{
+    display:flex;background:#E9E5DB;border-radius:10px;padding:3px;gap:2px;flex-shrink:0;
+  }
+  .mode-pill{
+    border:none;background:transparent;border-radius:7px;
+    padding:7px 9px;font-size:12px;font-weight:700;color:var(--ink-soft);
+    cursor:pointer;white-space:nowrap;
+  }
+  .mode-pill.active{background:#fff;color:var(--navy);box-shadow:0 1px 3px rgba(0,0,0,.10);}
+  .sort-select{
+    flex:1;min-width:0;min-height:38px !important;height:38px;
+    padding:6px 10px !important;font-size:12.5px !important;font-weight:700;
+    border-radius:10px !important;border:1.5px solid var(--line-strong) !important;
+    background:#fff !important;color:var(--navy) !important;
+  }
+  .group-breakdown{
+    margin-top:5px;font-size:11.5px;font-weight:600;color:var(--navy-light);
+    background:#EEF2F6;border-radius:7px;padding:4px 8px;display:inline-block;
+    font-family:'JetBrains Mono',monospace;
+  }
   .list-caption{
     font-size:12px;font-weight:600;color:var(--ink-soft);
     margin:0 2px 10px;display:flex;justify-content:space-between;align-items:center;
@@ -709,6 +739,9 @@ let state = {
   despachoTab: null,   // id del camión seleccionado
   despachoView: {},    // { [despachoId]: 'pendientes' | 'controladas' }
   despachoSearch: {},  // { [despachoId]: query }
+  despachoSort: 'cod_desc',        // 'cod_desc' | 'cod_asc' | 'informe' | 'nombre_asc' | 'cant_desc' | 'cant_asc'
+  despachoGroupMode: 'separado',   // 'separado' | 'agrupado'
+  searchNumeric: false,            // teclado numérico (123) vs texto (ABC) en el buscador
 };
 
 // Almacenamiento separado para evitar el límite de 1 MB de Firestore en "despachos":
@@ -988,6 +1021,20 @@ function renderTxtSizeBtn(dark){
   return `<button type="button" class="icon-btn ${dark?'icon-btn-dark':''}" id="txt-zoom-btn" title="Cambiar tamaño de letra">${label}</button>`;
 }
 
+function loadLocalPref(key, allowed, fallback){
+  try{
+    const raw = localStorage.getItem(key);
+    if(raw){
+      const val = JSON.parse(raw);
+      if(!allowed || allowed.includes(val)) return val;
+    }
+  }catch(e){}
+  return fallback;
+}
+function saveLocalPref(key, val){
+  try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){}
+}
+
 // ---------- INIT & MIGRACIÓN ----------
 async function init(){
   const [products, movements, users, despachosLegacy, idxIds] = await Promise.all([
@@ -1013,6 +1060,9 @@ async function init(){
   rebuildDespachosState();
 
   state.txtZoom = loadTxtZoom();
+  state.despachoSort = loadLocalPref('despachoSort', ['cod_desc','cod_asc','informe','nombre_asc','cant_desc','cant_asc'], 'cod_desc');
+  state.despachoGroupMode = loadLocalPref('despachoGroupMode', ['separado','agrupado'], 'separado');
+  state.searchNumeric = loadLocalPref('searchNumeric', [true, false], false);
   await migrarDatosIniciales();
   applyTxtZoom();
   render();
@@ -1196,6 +1246,7 @@ function parseDespachoCSV(text){
         unidad: parts[3]||'', cantidad,
         ordenCompra: currentOrdenCompra, empresa: currentEmpresa,
         factura: currentFactura, remito: currentRemito,
+        ordenOriginal: rawLineas.length,
       });
     }
     prevNonEmptyLine = p0;
@@ -1589,6 +1640,9 @@ function renderDespachoPanel(d){
   const hasDetails = !!(d.chofer || d.telefonoChofer || d.operadorLogistico || d.empresaTransporte || d.horaEntrega || (d.empresas && d.empresas.length) || (d.remitos && d.remitos.length));
   const remitosCount = Array.isArray(d.remitos) ? d.remitos.length : 0;
 
+  const sortMode = state.despachoSort || 'cod_desc';
+  const groupMode = state.despachoGroupMode || 'separado';
+
   return `
   <div class="truck-header">
     <div class="truck-top">
@@ -1698,8 +1752,29 @@ function renderDespachoPanel(d){
 
   <div class="search-box">
     <span style="color:var(--ink-muted);font-size:16px;">🔍</span>
-    <input type="text" id="despacho-search-input" placeholder="Buscar código, nombre o EAN…" value="${esc(query)}" autocomplete="off" inputmode="search">
+    <input type="text" id="despacho-search-input"
+      placeholder="${state.searchNumeric ? 'Escribí el número de código…' : 'Buscar código, nombre o EAN…'}"
+      value="${esc(query)}" autocomplete="off"
+      inputmode="${state.searchNumeric ? 'numeric' : 'search'}">
     ${query ? `<button type="button" class="search-clear" id="despacho-search-clear" title="Limpiar">✕</button>` : ''}
+    <button type="button" class="kbd-toggle ${state.searchNumeric?'active':''}" id="search-mode-btn" title="Cambiar entre teclado numérico (123) y texto (ABC)">
+      ${state.searchNumeric ? '123' : 'ABC'}
+    </button>
+  </div>
+
+  <div class="list-toolbar">
+    <div class="mode-pills" role="group" aria-label="Agrupación de códigos">
+      <button type="button" class="mode-pill ${groupMode==='separado'?'active':''}" data-action="set-group-mode" data-mode="separado">Separado</button>
+      <button type="button" class="mode-pill ${groupMode==='agrupado'?'active':''}" data-action="set-group-mode" data-mode="agrupado">Agrupado</button>
+    </div>
+    <select id="despacho-sort-select" class="sort-select" aria-label="Ordenar códigos">
+      <option value="cod_desc" ${sortMode==='cod_desc'?'selected':''}>⇅ Cód. Mayor → Menor</option>
+      <option value="cod_asc" ${sortMode==='cod_asc'?'selected':''}>⇅ Cód. Menor → Mayor</option>
+      <option value="informe" ${sortMode==='informe'?'selected':''}>⇅ Orden del informe</option>
+      <option value="nombre_asc" ${sortMode==='nombre_asc'?'selected':''}>⇅ Nombre A → Z</option>
+      <option value="cant_desc" ${sortMode==='cant_desc'?'selected':''}>⇅ Bultos Mayor → Menor</option>
+      <option value="cant_asc" ${sortMode==='cant_asc'?'selected':''}>⇅ Bultos Menor → Mayor</option>
+    </select>
   </div>
 
   <div id="despacho-list-body">
@@ -1738,26 +1813,124 @@ function renderDespachoPanel(d){
   </div>`;
 }
 
+function compareCodes(a, b, asc){
+  const na = parseInt(a.codigoProveedor, 10);
+  const nb = parseInt(b.codigoProveedor, 10);
+  if(!isNaN(na) && !isNaN(nb)){
+    if(na !== nb) return asc ? (na - nb) : (nb - na);
+  } else {
+    const cmp = String(a.codigoProveedor||'').localeCompare(String(b.codigoProveedor||''));
+    if(cmp !== 0) return asc ? cmp : -cmp;
+  }
+  return (a.ordenOriginal||0) - (b.ordenOriginal||0);
+}
+
+function sortDespachoItems(items, sortMode){
+  const list = [...items];
+  switch(sortMode){
+    case 'cod_asc':
+      return list.sort((a,b) => compareCodes(a, b, true));
+    case 'informe':
+      return list.sort((a,b) => (a.ordenOriginal||0) - (b.ordenOriginal||0));
+    case 'nombre_asc':
+      return list.sort((a,b) => String(a.descripcion||'').localeCompare(String(b.descripcion||''), 'es') || compareCodes(a, b, true));
+    case 'cant_desc':
+      return list.sort((a,b) => (b.cantidad - a.cantidad) || compareCodes(a, b, false));
+    case 'cant_asc':
+      return list.sort((a,b) => (a.cantidad - b.cantidad) || compareCodes(a, b, true));
+    case 'cod_desc':
+    default:
+      return list.sort((a,b) => compareCodes(a, b, false));
+  }
+}
+
+function buildDespachoDisplayItems(d, viewMode){
+  const rawList = d.lineas
+    .map((l, idx) => ({ ...l, _ord: l.ordenOriginal != null ? l.ordenOriginal : idx }))
+    .filter(l => viewMode === 'controladas' ? l.confirmada : !l.confirmada);
+
+  let items;
+  if(state.despachoGroupMode === 'agrupado'){
+    const map = new Map();
+    rawList.forEach(l => {
+      const key = String(l.codigoProveedor || l.id);
+      if(!map.has(key)) map.set(key, []);
+      map.get(key).push(l);
+    });
+    items = Array.from(map.entries()).map(([cod, group]) => {
+      const first = group[0];
+      const remitos = [...new Set(group.map(x => x.remito).filter(Boolean))];
+      const notas = [...new Set(group.map(x => x.notaDiferencia).filter(Boolean))];
+      const totalDecl = group.reduce((s,x) => s + Number(x.cantidad||0), 0);
+      const totalRec = group.reduce((s,x) => s + (x.noRecibido ? 0 : (x.cantidadRecibida != null ? Number(x.cantidadRecibida) : Number(x.cantidad||0))), 0);
+      return {
+        itemKey: 'grp:' + cod,
+        id: first.id,
+        despachoId: d.id,
+        isGrouped: group.length > 1,
+        lineaIds: group.map(x => x.id),
+        lineas: group,
+        codigoProveedor: first.codigoProveedor,
+        descripcion: first.descripcion,
+        ean: first.ean,
+        cantidad: totalDecl,
+        cantidadRecibida: totalRec,
+        noRecibido: group.every(x => !!x.noRecibido),
+        remitos,
+        remito: remitos.join(', '),
+        notaDiferencia: notas.join(' · '),
+        ordenOriginal: Math.min(...group.map(x => x._ord)),
+      };
+    });
+  } else {
+    items = rawList.map(l => ({
+      ...l,
+      itemKey: l.id,
+      despachoId: d.id,
+      isGrouped: false,
+      lineaIds: [l.id],
+      lineas: [l],
+      remitos: l.remito ? [l.remito] : [],
+      ordenOriginal: l._ord,
+    }));
+  }
+
+  return sortDespachoItems(items, state.despachoSort || 'cod_desc');
+}
+
+function findOpenDespachoItem(d, openKey){
+  if(!d || !openKey) return null;
+  const items = buildDespachoDisplayItems(d, 'pendientes');
+  return items.find(it => it.itemKey === openKey) || null;
+}
+
 function renderDespachoLinesHTML(d){
   const viewMode = state.despachoView[d.id] || 'pendientes';
   const query = (state.despachoSearch[d.id] || '').trim().toLowerCase();
-  const baseList = viewMode === 'controladas'
-    ? d.lineas.filter(l => l.confirmada)
-    : d.lineas.filter(l => !l.confirmada);
+  const baseRawCount = d.lineas.filter(l => viewMode === 'controladas' ? l.confirmada : !l.confirmada).length;
+  const allItems = buildDespachoDisplayItems(d, viewMode);
 
   const filtered = query
-    ? baseList.filter(l => {
-        const matched = state.products.find(p => p.codigoProveedor === l.codigoProveedor);
-        return (l.codigoProveedor||'').toLowerCase().includes(query)
-          || (l.descripcion||'').toLowerCase().includes(query)
-          || (l.ean||'').toLowerCase().includes(query)
+    ? allItems.filter(it => {
+        const matched = state.products.find(p => p.codigoProveedor === it.codigoProveedor);
+        const localGuess = arcorToLocalCode(it.codigoProveedor);
+        return (it.codigoProveedor||'').toLowerCase().includes(query)
+          || localGuess.toLowerCase().includes(query)
+          || (it.descripcion||'').toLowerCase().includes(query)
+          || (it.ean||'').toLowerCase().includes(query)
+          || (it.remito||'').toLowerCase().includes(query)
           || (matched && (matched.codigo.toLowerCase().includes(query) || matched.nombre.toLowerCase().includes(query)));
       })
-    : baseList;
+    : allItems;
 
+  const isGroupedMode = state.despachoGroupMode === 'agrupado';
+  const unitLbl = isGroupedMode ? 'código' : 'línea';
+  const unitLblPl = isGroupedMode ? 'códigos' : 'líneas';
   const caption = query
-    ? `${filtered.length} resultado${filtered.length!==1?'s':''} de ${baseList.length}`
-    : `${baseList.length} ${viewMode==='controladas'?'controlada':'pendiente'}${baseList.length!==1?'s':''} · Orden de mayor a menor código`;
+    ? `${filtered.length} resultado${filtered.length!==1?'s':''} de ${allItems.length} ${allItems.length!==1?unitLblPl:unitLbl}`
+    : isGroupedMode && baseRawCount !== allItems.length
+      ? `${allItems.length} ${allItems.length!==1?unitLblPl:unitLbl} (${baseRawCount} líneas sumadas)`
+      : `${allItems.length} ${viewMode==='controladas'?'controlado':'pendiente'}${allItems.length!==1?'s':''}`;
 
   if(!filtered.length){
     return `
@@ -1773,9 +1946,9 @@ function renderDespachoLinesHTML(d){
 
   return `
     <div class="list-caption"><span>${caption}</span></div>
-    ${filtered.map(l => viewMode === 'controladas'
-      ? renderControladaRow(l)
-      : renderPendienteRow({...l, despachoId: d.id})
+    ${filtered.map(it => viewMode === 'controladas'
+      ? renderControladaRow(it)
+      : renderPendienteRow(it)
     ).join('')}`;
 }
 
@@ -1795,9 +1968,11 @@ function renderControladaRow(l){
       <div class="linea-info">
         <div class="linea-top-tags">
           <span class="code-tag">${esc(l.codigoProveedor)}</span>
+          ${l.isGrouped ? `<span class="pill pill-navy">${l.lineas.length} líneas</span>` : ''}
           ${statusPill}
         </div>
         <div class="linea-name">${esc(l.descripcion)}</div>
+        ${l.isGrouped ? `<div class="group-breakdown">Suma: ${l.lineas.map(x=>x.cantidad).join(' + ')} = ${l.cantidad} bultos</div>` : ''}
         ${l.notaDiferencia ? `<div class="nota-chip">📝 ${esc(l.notaDiferencia)}</div>` : ''}
       </div>
     </div>
@@ -1805,21 +1980,26 @@ function renderControladaRow(l){
 }
 
 function renderPendienteRow(l){
-  const isOpen = state.form.despachoOpenLinea === l.id;
+  const openKey = l.itemKey || l.id;
+  const isOpen = state.form.despachoOpenLinea === openKey;
   const matched = state.products.find(p => p.codigoProveedor === l.codigoProveedor);
 
   return `
   <div class="linea-card ${isOpen?'open':''}">
-    <div class="linea-summary" data-action="${isOpen?'cerrar-linea':'abrir-linea'}" data-linea-id="${l.id}" data-despacho-id="${l.despachoId}">
+    <div class="linea-summary" data-action="${isOpen?'cerrar-linea':'abrir-linea'}" data-linea-id="${esc(openKey)}" data-despacho-id="${l.despachoId}">
       <div class="linea-info">
         <div class="linea-top-tags">
           <span class="code-tag">${esc(l.codigoProveedor)}</span>
+          ${l.isGrouped ? `<span class="pill pill-navy">${l.lineas.length} líneas juntas</span>` : ''}
           ${matched
             ? `<span class="pill pill-ok">✓ Cód. ${esc(matched.codigo)}</span>`
             : `<span class="pill pill-neutral">Producto nuevo</span>`}
         </div>
         <div class="linea-name">${esc(l.descripcion)}</div>
-        ${l.remito ? `<div class="linea-sub"><span>Remito ${esc(l.remito)}</span></div>` : ''}
+        ${l.isGrouped ? `<div class="group-breakdown">${l.lineas.map(x=>x.cantidad).join(' + ')} = ${l.cantidad} bultos</div>` : ''}
+        ${l.remitos && l.remitos.length
+          ? `<div class="linea-sub"><span>${l.remitos.length > 1 ? `Remitos: ${esc(l.remitos.join(', '))}` : `Remito ${esc(l.remitos[0])}`}</span></div>`
+          : (l.remito ? `<div class="linea-sub"><span>Remito ${esc(l.remito)}</span></div>` : '')}
       </div>
       <div class="linea-right">
         <div class="qty-badge">
@@ -1955,13 +2135,13 @@ function renderLineaConfirmForm(l, matched){
     </div>
 
     <button type="button" id="guardar-linea-btn" class="btn ${cantNum===0?'btn-danger':'btn-ok'}" style="margin-top:14px;"
-      data-action="guardar-linea" data-linea-id="${l.id}" data-despacho-id="${l.despachoId}">
+      data-action="guardar-linea" data-linea-id="${esc(l.itemKey || l.id)}" data-despacho-id="${l.despachoId}">
       ${cantNum === 0 ? 'Registrar como faltante (0)' : `✓ Confirmar recepción (${isNaN(cantNum)?l.cantidad:cantNum} bultos)`}
     </button>
 
     <div class="row" style="margin-top:8px;">
       <button type="button" class="btn btn-outline btn-sm" style="width:100%;" data-action="cerrar-linea">Cancelar</button>
-      <button type="button" class="btn btn-danger-soft btn-sm" style="width:100%;" data-action="marcar-faltante" data-linea-id="${l.id}" data-despacho-id="${l.despachoId}">✕ No llegó</button>
+      <button type="button" class="btn btn-danger-soft btn-sm" style="width:100%;" data-action="marcar-faltante" data-linea-id="${esc(l.itemKey || l.id)}" data-despacho-id="${l.despachoId}">✕ No llegó</button>
     </div>
   </div>`;
 }
@@ -2372,8 +2552,9 @@ function attachGlobalHandlers(){
         listBody.innerHTML = renderDespachoLinesHTML(d);
         attachDespachoListHandlers();
       }
-      // Mostrar/ocultar botón limpiar
+      // Mostrar/ocultar botón limpiar (antes del botón 123/ABC)
       const box = despSearchInput.parentElement;
+      const modeBtn = document.getElementById('search-mode-btn');
       let clr = document.getElementById('despacho-search-clear');
       if(e.target.value && !clr){
         clr = document.createElement('button');
@@ -2391,7 +2572,8 @@ function attachGlobalHandlers(){
           clr.remove();
           despSearchInput.focus();
         });
-        box.appendChild(clr);
+        if(modeBtn) box.insertBefore(clr, modeBtn);
+        else box.appendChild(clr);
       } else if(!e.target.value && clr){
         clr.remove();
       }
@@ -2402,6 +2584,42 @@ function attachGlobalHandlers(){
     despSearchClear.addEventListener('click', ()=>{
       const id = state.despachoTab;
       if(id) state.despachoSearch[id] = '';
+      render();
+    });
+  }
+
+  // Cambiar teclado numérico (123) / texto (ABC) en buscador
+  const searchModeBtn = document.getElementById('search-mode-btn');
+  if(searchModeBtn){
+    searchModeBtn.addEventListener('click', ()=>{
+      state.searchNumeric = !state.searchNumeric;
+      saveLocalPref('searchNumeric', state.searchNumeric);
+      render();
+      setTimeout(()=>{
+        const inp = document.getElementById('despacho-search-input');
+        if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      }, 30);
+    });
+  }
+
+  // Cambiar entre Separado y Agrupado
+  document.querySelectorAll('[data-action=set-group-mode]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const nextMode = btn.getAttribute('data-mode');
+      if(nextMode === state.despachoGroupMode) return;
+      state.despachoGroupMode = nextMode;
+      saveLocalPref('despachoGroupMode', nextMode);
+      resetLineaFormState();
+      render();
+    });
+  });
+
+  // Cambiar orden de códigos
+  const sortSelect = document.getElementById('despacho-sort-select');
+  if(sortSelect){
+    sortSelect.addEventListener('change', e=>{
+      state.despachoSort = e.target.value;
+      saveLocalPref('despachoSort', state.despachoSort);
       render();
     });
   }
@@ -2598,11 +2816,9 @@ function attachDespachoListHandlers(){
     });
   });
 
-  // Encontrar la línea abierta actual (para feedback en vivo de cantidad)
+  // Encontrar la línea (o grupo) abierto actual (para feedback en vivo de cantidad)
   const activeDespacho = state.despachos.find(d => d.id === state.despachoTab);
-  const openLinea = activeDespacho && state.form.despachoOpenLinea
-    ? activeDespacho.lineas.find(l => l.id === state.form.despachoOpenLinea)
-    : null;
+  const openLinea = findOpenDespachoItem(activeDespacho, state.form.despachoOpenLinea);
 
   function syncQtyFeedback(valStr){
     state.form.despachoLineaCantidad = valStr;
@@ -2699,16 +2915,16 @@ function attachDespachoListHandlers(){
   }
   attachProdPickHandlers();
 
-  // Guardar recepción de línea
+  // Guardar recepción de línea (o grupo de líneas con el mismo código)
   document.querySelectorAll('[data-action=guardar-linea]').forEach(btn=>{
     btn.addEventListener('click', async ()=>{
-      const lineaId = btn.getAttribute('data-linea-id');
+      const openKey = btn.getAttribute('data-linea-id');
       const despachoId = btn.getAttribute('data-despacho-id');
       const despacho = state.despachos.find(d => d.id === despachoId);
-      const linea = despacho ? despacho.lineas.find(l => l.id === lineaId) : null;
-      if(!linea){ showToast('No se encontró la línea.', 'danger'); return; }
+      const item = findOpenDespachoItem(despacho, openKey);
+      if(!item || !item.lineaIds || !item.lineaIds.length){ showToast('No se encontró la línea.', 'danger'); return; }
 
-      const productoCodigo = await resolveAndLinkProduct(linea);
+      const productoCodigo = await resolveAndLinkProduct(item);
       if(!productoCodigo) return;
 
       const cantidadRaw = (document.getElementById('linea-cantidad')||{}).value ?? '';
@@ -2718,20 +2934,22 @@ function attachDespachoListHandlers(){
       }
 
       const nota = ((document.getElementById('linea-nota')||{}).value || '').trim();
+      const idSet = new Set(item.lineaIds);
 
       if(cantidad === 0){
         const copy = JSON.parse(JSON.stringify(despacho));
-        const lCopy = copy.lineas.find(l => l.id === lineaId);
-        if(lCopy){
-          lCopy.confirmada = true;
-          lCopy.noRecibido = true;
-          lCopy.cantidadRecibida = 0;
-          lCopy.notaDiferencia = nota || 'No llegó';
-        }
+        copy.lineas.forEach(lCopy => {
+          if(idSet.has(lCopy.id)){
+            lCopy.confirmada = true;
+            lCopy.noRecibido = true;
+            lCopy.cantidadRecibida = 0;
+            lCopy.notaDiferencia = nota || 'No llegó';
+          }
+        });
         const res = await saveDespacho(copy);
         if(!res.ok){ render(); return; }
         resetLineaFormState();
-        showToast(`Registrado como faltante: ${linea.descripcion}.`, 'warn');
+        showToast(`Registrado como faltante: ${item.descripcion}.`, 'warn');
         render();
         return;
       }
@@ -2745,16 +2963,57 @@ function attachDespachoListHandlers(){
         lote: ((document.getElementById('linea-lote')||{}).value || '').trim(),
         cantidad,
         fechaIngreso: (document.getElementById('linea-fechaIngreso')||{}).value || todayISO(),
-        despachoLineaId: linea.id,
+        despachoLineaId: item.lineaIds[0],
+        ...(item.lineaIds.length > 1 ? { despachoLineaIds: item.lineaIds } : {}),
       };
+
       const copy = JSON.parse(JSON.stringify(despacho));
-      const lCopy = copy.lineas.find(l => l.id === lineaId);
-      if(lCopy){
-        lCopy.confirmada = true;
-        lCopy.recepcionMovId = mov.id;
-        lCopy.cantidadRecibida = cantidad;
-        lCopy.notaDiferencia = nota;
+      const targets = copy.lineas.filter(l => idSet.has(l.id));
+      const totalDecl = targets.reduce((s,l) => s + Number(l.cantidad||0), 0);
+
+      if(targets.length === 1){
+        targets[0].confirmada = true;
+        targets[0].recepcionMovId = mov.id;
+        targets[0].cantidadRecibida = cantidad;
+        targets[0].notaDiferencia = nota;
+      } else if(cantidad === totalDecl){
+        targets.forEach((lCopy, i) => {
+          lCopy.confirmada = true;
+          lCopy.recepcionMovId = mov.id;
+          lCopy.cantidadRecibida = Number(lCopy.cantidad||0);
+          lCopy.notaDiferencia = i === 0 ? nota : '';
+        });
+      } else if(cantidad < totalDecl){
+        let restante = cantidad;
+        const notaGrp = nota
+          ? `${nota} (agrupado: ${cantidad} de ${totalDecl})`
+          : `Control agrupado: recibido ${cantidad} de ${totalDecl}`;
+        targets.forEach(lCopy => {
+          const decl = Number(lCopy.cantidad||0);
+          const rec = Math.min(decl, restante);
+          restante -= rec;
+          lCopy.confirmada = true;
+          lCopy.recepcionMovId = mov.id;
+          lCopy.cantidadRecibida = rec;
+          if(rec === 0) lCopy.noRecibido = true;
+          lCopy.notaDiferencia = rec !== decl ? notaGrp : '';
+        });
+      } else {
+        // Sobrante en modo agrupado: asignar exacto a las primeras y el excedente a la última
+        const excedente = cantidad - totalDecl;
+        const notaGrp = nota
+          ? `${nota} (agrupado: ${cantidad} de ${totalDecl})`
+          : `Control agrupado: recibido ${cantidad} de ${totalDecl}`;
+        targets.forEach((lCopy, i) => {
+          const decl = Number(lCopy.cantidad||0);
+          const isLast = i === targets.length - 1;
+          lCopy.confirmada = true;
+          lCopy.recepcionMovId = mov.id;
+          lCopy.cantidadRecibida = isLast ? (decl + excedente) : decl;
+          lCopy.notaDiferencia = isLast ? notaGrp : '';
+        });
       }
+
       const despRes = await saveDespacho(copy);
       if(!despRes.ok){ render(); return; }
 
@@ -2767,14 +3026,14 @@ function attachDespachoListHandlers(){
       }
       resetLineaFormState();
 
-      const diff = cantidad !== linea.cantidad;
+      const diff = cantidad !== totalDecl;
       const camionCompleto = copy.lineas.every(l => l.confirmada);
       showToast(
         camionCompleto
           ? '🎉 ¡Camión completo! Todas las líneas controladas.'
           : diff
-            ? `Confirmado con diferencia (declarado ${linea.cantidad}, recibido ${cantidad}).`
-            : `✓ Confirmado: ${cantidad} bultos.`,
+            ? `Confirmado con diferencia (declarado ${totalDecl}, recibido ${cantidad}).`
+            : `✓ Confirmado: ${cantidad} bultos${targets.length>1?` (${targets.length} líneas)`:''}.`,
         camionCompleto ? 'ok' : (diff ? 'warn' : 'ok')
       );
       render();
@@ -2784,27 +3043,29 @@ function attachDespachoListHandlers(){
   // Marcar como faltante (No llegó)
   document.querySelectorAll('[data-action=marcar-faltante]').forEach(btn=>{
     btn.addEventListener('click', async ()=>{
-      const lineaId = btn.getAttribute('data-linea-id');
+      const openKey = btn.getAttribute('data-linea-id');
       const despachoId = btn.getAttribute('data-despacho-id');
       const despacho = state.despachos.find(d => d.id === despachoId);
-      const linea = despacho ? despacho.lineas.find(l => l.id === lineaId) : null;
-      if(!linea) return;
+      const item = findOpenDespachoItem(despacho, openKey);
+      if(!item || !item.lineaIds || !item.lineaIds.length) return;
 
-      await resolveAndLinkProduct(linea, true);
+      await resolveAndLinkProduct(item, true);
 
       const nota = ((document.getElementById('linea-nota')||{}).value || '').trim();
+      const idSet = new Set(item.lineaIds);
       const copy = JSON.parse(JSON.stringify(despacho));
-      const lCopy = copy.lineas.find(l => l.id === lineaId);
-      if(lCopy){
-        lCopy.confirmada = true;
-        lCopy.noRecibido = true;
-        lCopy.cantidadRecibida = 0;
-        lCopy.notaDiferencia = nota || 'No llegó';
-      }
+      copy.lineas.forEach(lCopy => {
+        if(idSet.has(lCopy.id)){
+          lCopy.confirmada = true;
+          lCopy.noRecibido = true;
+          lCopy.cantidadRecibida = 0;
+          lCopy.notaDiferencia = nota || 'No llegó';
+        }
+      });
       const res = await saveDespacho(copy);
       if(!res.ok){ render(); return; }
       resetLineaFormState();
-      showToast(`Marcado como faltante: ${linea.descripcion}.`, 'warn');
+      showToast(`Marcado como faltante: ${item.descripcion}.`, 'warn');
       render();
     });
   });
